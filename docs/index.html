@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Daggry, a launcher for Minecraft: Java Edition</title>
+<meta name="description" content="Daggry is a desktop launcher for Minecraft: Java Edition, in development. Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft.">
+<link rel="icon" href="data:,">
+<style>
+@font-face { font-family: Nunito; src: url(nunito.woff2) format('woff2'); font-weight: 200 1000; font-display: swap; }
+:root { color-scheme: dark; font: 500 18px/1.6 Nunito, 'Segoe UI', sans-serif; color: #fff; background: #0b1440; }
+* { box-sizing: border-box; margin: 0; }
+canvas { position: fixed; inset: 0; width: 100%; height: 100%; }
+.wrap { position: relative; width: min(1080px, 100% - 48px); margin: 0 auto; }
+header { padding: 84px 0 44px; text-shadow: 0 1px 14px #0008; }
+h1 { font-size: clamp(64px, 11vw, 112px); font-weight: 250; line-height: 1.05; letter-spacing: -.01em; }
+header p { margin-top: 14px; font-size: 22px; font-weight: 600; }
+header .state { margin-top: 6px; font-size: 18px; }
+figure img { display: block; width: 100%; height: auto; border-radius: 16px; box-shadow: 0 0 0 1px #ffffff2e, 0 30px 90px #0009; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; margin-top: 24px; }
+.facts { margin: 72px 0; padding: 12px 40px; border-radius: 20px; background: rgb(8 10 28 / .84); box-shadow: inset 0 0 0 1px #ffffff1f; }
+section { display: grid; grid-template-columns: 220px 1fr; gap: 32px; padding: 30px 0; }
+section + section { border-top: 1px solid #ffffff24; }
+h2 { font-size: 20px; font-weight: 750; line-height: 1.45; }
+section p, li { max-width: 62ch; }
+section p + p { margin-top: 12px; }
+ul { padding-left: 20px; }
+a { color: #a9d3ff; text-underline-offset: 3px; }
+footer { padding: 0 0 48px; font-weight: 650; text-shadow: 0 1px 10px #000a; }
+button { position: absolute; top: 20px; right: 20px; z-index: 1; padding: 8px 16px; border: 0; border-radius: 10px; font: inherit; font-size: 15px; font-weight: 650; color: #fff; background: rgb(8 10 28 / .7); cursor: pointer; }
+button:hover { background: rgb(8 10 28 / .95); }
+:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
+@media (max-width: 720px) {
+  header { padding: 72px 0 32px; }
+  .pair, section { grid-template-columns: 1fr; }
+  section { gap: 8px; }
+  .facts { padding: 4px 22px; margin: 44px 0; }
+}
+</style>
+</head>
+<body>
+<canvas id="sky" aria-hidden="true"></canvas>
+<button id="pause" type="button">Pause background</button>
+<div class="wrap">
+  <header>
+    <h1>Daggry</h1>
+    <p>A desktop launcher for Minecraft: Java Edition</p>
+    <p class="state">In development. There is no download yet.</p>
+    <p class="state">Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft.</p>
+  </header>
+  <main>
+    <figure><img src="home.jpg" width="1600" height="999" alt="Daggry's home screen: a row of instances with Play, Mods, Worlds, Screenshots and Settings under the selected one"></figure>
+    <div class="pair">
+      <figure><img src="mods.jpg" width="1600" height="999" alt="The mod list of an instance, with a switch next to each mod"></figure>
+      <figure><img src="signin.jpg" width="1600" height="999" alt="The sign-in screen with a Sign in with Microsoft button"></figure>
+    </div>
+    <div class="facts">
+      <section>
+        <h2>What it's for</h2>
+        <ul>
+          <li>Keeping separate instances, each with its own version, mods and worlds</li>
+          <li>Finding mods and modpacks on Modrinth</li>
+          <li>Importing modpacks and modlists</li>
+        </ul>
+      </section>
+      <section>
+        <h2>Progress</h2>
+        <p>The interface, Modrinth search and reading of modpack files work today. Microsoft sign-in, installing and launching the game are not built yet. The screenshots are from the current build.</p>
+      </section>
+      <section>
+        <h2>Owning the game</h2>
+        <div>
+          <p>Daggry will require a Microsoft account that owns Minecraft: Java Edition. It won't download any game files before that is confirmed, and it won't have offline or cracked accounts.</p>
+          <p>Game files will come straight from Mojang. Daggry will never host them.</p>
+        </div>
+      </section>
+      <section>
+        <h2>Accounts and privacy</h2>
+        <div>
+          <p>Sign-in will happen on Microsoft's own page in your browser, so Daggry never sees your password. It will be used to confirm you own the game, read your Minecraft profile and start the game.</p>
+          <p>Sign-in tokens will stay on your computer and will only be sent to the Microsoft, Xbox and Minecraft services that need them.</p>
+        </div>
+      </section>
+      <section>
+        <h2>Contact</h2>
+        <p>Daggry is made by <a href="https://github.com/graypfroot">graypfroot</a>, who is responsible for it. The <a href="https://github.com/graypfroot/daggry">code is on GitHub</a> under GPL-3.0.<br>Email: <a href="mailto:daggry@hourofjoy.wiki">daggry@hourofjoy.wiki</a></p>
+      </section>
+    </div>
+  </main>
+  <footer>Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft.</footer>
+</div>
+<script src="sky.js"></script>
+<script>
+const sky = startSky(document.getElementById('sky'))
+const button = document.getElementById('pause')
+let still = matchMedia('(prefers-reduced-motion: reduce)').matches
+const show = () => { sky.still(still); button.textContent = still ? 'Play background' : 'Pause background' }
+button.onclick = () => { still = !still; show() }
+sky.tint([0.27, 0.36, 0.72])
+show()
+</script>
+</body>
+</html>
