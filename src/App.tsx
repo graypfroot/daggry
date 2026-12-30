@@ -1,0 +1,372 @@
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { dress, loaderOf, newest, releases, search, starter, type Hit, type Instance } from './data'
+import { accepts, bring } from './import'
+import { flushSync } from 'react-dom'
+import { startRail } from './rail'
+import { startSky, type Mode } from './sky'
+
+const items = ['Play', 'Mods', 'Worlds', 'Screenshots', 'Settings'] as const
+type Item = (typeof items)[number]
+type Finder = { kind: 'modpack' | 'mod' } | null
+
+const rgb = (n: number) => {
+  const c = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => v / 255)
+  const top = Math.max(...c, 0.01)
+  const low = Math.min(...c)
+  const want = Math.max((top - low) / top, 0.62)
+  return c.map((v) => 0.72 * (1 - want * ((top - v) / Math.max(top - low, 0.01)))) as [number, number, number]
+}
+const plain: [number, number, number] = [0.22, 0.48, 0.42]
+
+function Art({ name, src }: { name: string; src?: string }) {
+  const [bad, setBad] = useState(false)
+  useEffect(() => setBad(false), [src])
+  return src && !bad ? <img src={src} alt="" draggable={false} onError={() => setBad(true)} /> : <span className="letter" aria-hidden="true">{name[0]}</span>
+}
+
+function Switch({ label, on, flip }: { label: string; on: boolean; flip: () => void }) {
+  return <button className="switch" role="switch" aria-checked={on} aria-label={label} onClick={flip}><i /></button>
+}
+
+function Window({ title, close, children, wide }: { title: string; close: () => void; children: ReactNode; wide?: boolean }) {
+  const box = useRef<HTMLDialogElement>(null)
+  useEffect(() => { box.current?.showModal(); box.current?.querySelector<HTMLElement>('input[type=search]')?.focus() }, [])
+  const leave = () => {
+    const d = box.current
+    if (!d || d.classList.contains('leaving')) return
+    d.classList.add('leaving')
+    setTimeout(close, 200)
+  }
+  return (
+    <dialog ref={box} className={wide ? 'window wide' : 'window'} aria-label={title} onCancel={(e) => { e.preventDefault(); leave() }} onClick={(e) => e.target === e.currentTarget && leave()}>
+      <div className="inside">
+        <header><h2>{title}</h2><button className="icon" aria-label="Close" onClick={leave}><Glyph d="M5 5l10 10M15 5L5 15" /></button></header>
+        {children}
+      </div>
+    </dialog>
+  )
+}
+
+const Glyph = ({ d }: { d: string }) => <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><path d={d} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>
+
+function SignIn({ done }: { done: (name: string) => void }) {
+  const [step, setStep] = useState<'' | 'browser' | 'owns' | 'no'>('')
+  useEffect(() => {
+    if (step !== 'browser' && step !== 'owns') return
+    const wait = setTimeout(() => {
+      if (step === 'browser') setStep('owns')
+      else if (new URLSearchParams(location.search).get('owns') === 'no') setStep('no')
+      else done('Player')
+    }, 1500)
+    return () => clearTimeout(wait)
+  }, [step])
+  const waiting = step === 'browser' || step === 'owns'
+  return (
+    <section className="signin" aria-label="Sign in">
+      <h1>Daggry</h1>
+      <button className="main" disabled={waiting} onClick={() => setStep('browser')}>Sign in with Microsoft</button>
+      <p role="status">{{ '': '', browser: 'Waiting for your browser', owns: 'Checking for Minecraft', no: "This account doesn't own Minecraft: Java Edition" }[step]}</p>
+      {waiting && <button className="add" onClick={() => setStep('')}>Cancel</button>}
+    </section>
+  )
+}
+
+function Find({ kind, into, close, add, load, note }: { kind: 'modpack' | 'mod'; into?: Instance; close: () => void; add: (i: Partial<Instance>, hit?: Hit) => void; load: (f: File) => void; note: string }) {
+  const picker = useRef<HTMLInputElement>(null)
+  const [tab, setTab] = useState<'Modpacks' | 'Vanilla'>('Modpacks')
+  const [query, setQuery] = useState('')
+  const [hits, setHits] = useState<Hit[] | null>(null)
+  const [versions, setVersions] = useState<string[]>([])
+  const [failed, setFailed] = useState(false)
+  const vanilla = kind === 'modpack' && tab === 'Vanilla'
+
+  useEffect(() => {
+    const stop = new AbortController()
+    setFailed(false)
+    const wait = setTimeout(() => {
+      const work = vanilla ? releases(stop.signal).then(setVersions) : search(kind, query, into, stop.signal).then(setHits)
+      work.catch(() => stop.signal.aborted || setFailed(true))
+    }, query ? 220 : 0)
+    return () => { clearTimeout(wait); stop.abort() }
+  }, [kind, query, vanilla, into?.id])
+
+  const had = new Set(into?.mods.map((m) => m.id))
+  return (
+    <Window title={kind === 'mod' ? 'Add mods' : 'New instance'} close={close} wide>
+      <div className="tools">
+        {kind === 'modpack' && <div className="tabs">{(['Modpacks', 'Vanilla'] as const).map((t) => <button key={t} aria-pressed={tab === t} onClick={() => setTab(t)}>{t}</button>)}</div>}
+        {!vanilla && <input type="search" aria-label="Search" placeholder="Search" value={query} onChange={(e) => setQuery(e.target.value)} />}
+        <button className="add import" onClick={() => picker.current?.click()}>Import</button>
+        <input ref={picker} type="file" hidden accept={accepts} aria-label="Import" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) load(f) }} />
+      </div>
+      <p className="note" role="status">{note}</p>
+      <div className="scroll">
+        {failed ? <p className="none" role="alert">Couldn't reach Modrinth</p>
+          : vanilla ? <div className="versions">{versions.map((v) => <button key={v} onClick={() => add({ name: v, version: v, loader: 'Vanilla' })}>{v}</button>)}</div>
+          : hits?.length === 0 ? <p className="none">No results</p>
+          : <ul className="hits">{hits?.map((h, n) => (
+              <li key={h.project_id} style={{ '--n': Math.min(n, 12) } as CSSProperties}>
+                <span className="art"><Art name={h.title} src={h.icon_url} /></span>
+                <span className="what"><b>{h.title}</b><small>{h.author}</small></span>
+                <button className="add" disabled={had.has(h.project_id)} aria-label={`${had.has(h.project_id) ? 'Added' : 'Install'} ${h.title}`} onClick={() => add({ name: h.title, icon: h.icon_url, color: h.color ?? undefined, version: newest(h.versions), loader: loaderOf(h.categories) }, h)}>{had.has(h.project_id) ? 'Added' : 'Install'}</button>
+              </li>))}</ul>}
+      </div>
+    </Window>
+  )
+}
+
+function Panel({ item, now, change, find }: { item: Item; now: Instance; change: (c: Partial<Instance>) => void; find: () => void }) {
+  if (item === 'Mods') return (
+    <>
+      <header><h2>Mods</h2>{now.loader !== 'Vanilla' && <button className="add" onClick={find}>Add mods</button>}</header>
+      {now.mods.length ? <ul className="rows">{now.mods.map((m) => (
+        <li key={m.id} className={m.on ? '' : 'off'}>
+          <span className="art"><Art name={m.name} src={m.icon} /></span><b>{m.name}</b>
+          <Switch label={m.name} on={m.on} flip={() => change({ mods: now.mods.map((o) => (o.id === m.id ? { ...o, on: !o.on } : o)) })} />
+        </li>))}</ul> : <p className="none">No mods</p>}
+    </>
+  )
+  if (item === 'Worlds') return (
+    <>
+      <header><h2>Worlds</h2></header>
+      {now.worlds.length ? <ul className="rows">{now.worlds.map((w) => <li key={w.name}><span className="art"><Art name={w.name} /></span><b>{w.name}</b><small>{w.mode}</small></li>)}</ul> : <p className="none">No worlds</p>}
+    </>
+  )
+  if (item === 'Screenshots') return (
+    <>
+      <header><h2>Screenshots</h2></header>
+      {now.shots.length ? <div className="shots">{now.shots.map((s, n) => <a key={s} href={s} target="_blank" rel="noreferrer" aria-label={`Screenshot ${n + 1}`}><img src={s} alt="" loading="lazy" /></a>)}</div> : <p className="none">No screenshots</p>}
+    </>
+  )
+  return (
+    <>
+      <header><h2>Settings</h2></header>
+      <div className="fields">
+        <label>Name<input value={now.name} maxLength={60} onChange={(e) => change({ name: e.target.value })} /></label>
+        <label>Memory<span className="range"><input type="range" min={2} max={16} value={now.memory} aria-valuetext={`${now.memory} GB`} onChange={(e) => change({ memory: +e.target.value })} /><output>{now.memory} GB</output></span></label>
+        <label>Java<select defaultValue="Automatic"><option>Automatic</option><option>25</option><option>21</option><option>17</option><option>8</option></select></label>
+      </div>
+    </>
+  )
+}
+
+const saved = (key: string, other: string) => { try { return localStorage.getItem(key) ?? other } catch { return other } }
+const save = (key: string, value: string) => { try { localStorage.setItem(key, value) } catch { return } }
+
+export function App() {
+  const canvas = useRef<HTMLCanvasElement>(null)
+  const stage = useRef<HTMLDivElement>(null)
+  const menu = useRef<HTMLElement>(null)
+  const sky = useRef<ReturnType<typeof startSky>>(null)
+  const rail = useRef<ReturnType<typeof startRail>>(null)
+  const [list, setList] = useState(starter)
+  const [at, setAt] = useState(0)
+  const [row, setRow] = useState(0)
+  const [panel, setPanel] = useState<Item | null>(null)
+  const [shown, setShown] = useState<Item>('Mods')
+  const [finder, setFinder] = useState<Finder>(null)
+  const [options, setOptions] = useState(false)
+  const [owner, setOwner] = useState(() => saved('owner', ''))
+  const [note, setNote] = useState('')
+  const [run, setRun] = useState<{ step: string; n: number } | null>(null)
+  const [mode, setMode] = useState(() => saved('sky', 'auto') as Mode)
+  const [motion, setMotion] = useState(() => saved('motion', matchMedia('(prefers-reduced-motion: reduce)').matches ? 'off' : 'on') === 'on')
+  const [booting, setBooting] = useState(motion)
+
+  const locked = !owner
+  const extra = at >= list.length
+  const now = list[Math.min(at, list.length - 1)]
+  const busy = !!run
+
+  useEffect(() => {
+    sky.current = startSky(canvas.current!)
+    rail.current = startRail(stage.current!)
+    dress(starter).then((fresh) => setList((l) => l.map((i) => fresh.find((f) => f.id === i.id) ?? i))).catch(() => {})
+    return () => { sky.current?.stop(); rail.current?.stop() }
+  }, [])
+
+  useEffect(() => {
+    if (!booting) return
+    const wait = setTimeout(() => setBooting(false), 2300)
+    const skip = () => setBooting(false)
+    addEventListener('keydown', skip)
+    addEventListener('pointerdown', skip)
+    return () => { clearTimeout(wait); removeEventListener('keydown', skip); removeEventListener('pointerdown', skip) }
+  }, [booting])
+
+  useEffect(() => { rail.current?.to(at); sky.current?.tint(extra || now.color === undefined ? plain : rgb(now.color)) }, [at, extra, now.color])
+  useEffect(() => { rail.current?.open(!!panel) }, [panel])
+  useEffect(() => { rail.current?.go(busy); sky.current?.go(busy ? 1 : 0) }, [busy])
+  useEffect(() => { sky.current?.mode(mode); save('sky', mode) }, [mode])
+  useEffect(() => {
+    sky.current?.still(!motion)
+    rail.current?.still(!motion)
+    document.documentElement.classList.toggle('still', !motion)
+    save('motion', motion ? 'on' : 'off')
+  }, [motion])
+
+  useEffect(() => {
+    if (!run || run.step === 'Running') return
+    const wait = setTimeout(() => {
+      const n = Math.min(1, run.n + 0.008 + Math.random() * 0.02)
+      setRun({ n, step: n < 0.55 ? 'Checking files' : n < 1 ? 'Starting' : 'Running' })
+    }, 60)
+    return () => clearTimeout(wait)
+  }, [run])
+
+  const loading = list.some((i) => i.progress !== undefined)
+  useEffect(() => {
+    if (!loading) return
+    const beat = setInterval(() => setList((l) => l.map((i) => {
+      if (i.progress === undefined) return i
+      const n = i.progress + 0.02 + Math.random() * 0.05
+      return { ...i, progress: n >= 1 ? undefined : n }
+    })), 90)
+    return () => clearInterval(beat)
+  }, [loading])
+
+  const change = useCallback((c: Partial<Instance>) => setList((l) => l.map((i) => (i.id === now.id ? { ...i, ...c } : i))), [now.id])
+
+  const pick = (i: number) => setAt(Math.max(0, Math.min(list.length, i)))
+  const act = (n: number) => {
+    if (locked) return
+    setRow(n)
+    if (extra) return setFinder({ kind: 'modpack' })
+    const item = items[n]
+    if (item === 'Play') {
+      if (now.progress === undefined) { setPanel(null); setRun({ step: 'Checking files', n: 0 }) }
+    } else if (panel === item) setPanel(null)
+    else { setShown(item); setPanel(item) }
+  }
+
+  const keys = useRef((_: KeyboardEvent) => {})
+  keys.current = (e) => {
+    if (locked || booting || finder || options || e.altKey || e.ctrlKey || e.metaKey) return
+    if (e.key === 'Escape') { if (run) setRun(null); else setPanel(null); return }
+    const el = e.target as HTMLElement
+    if (run || el.closest('.panel') || el.matches('input, select')) return
+    if (e.key === 'Enter' && el === document.body) return act(row)
+    const side = { ArrowLeft: -1, ArrowRight: 1 }[e.key]
+    const down = { ArrowUp: -1, ArrowDown: 1 }[e.key]
+    if (!side && !down) return
+    e.preventDefault()
+    const next = down ? Math.max(0, Math.min(items.length - 1, row + down)) : row
+    flushSync(() => {
+      if (side) { pick(at + side); if (at + side >= list.length) setPanel(null) }
+      setRow(next)
+    })
+    ;(menu.current?.querySelector<HTMLElement>(`[data-row="${next}"]:enabled`) ?? menu.current?.querySelector<HTMLElement>('button:enabled'))?.focus()
+  }
+  useEffect(() => {
+    const hear = (e: KeyboardEvent) => keys.current(e)
+    addEventListener('keydown', hear)
+    return () => removeEventListener('keydown', hear)
+  }, [])
+
+  const wheel = useRef(0)
+  const roll = (e: React.WheelEvent) => {
+    if (locked || run || panel || e.timeStamp - wheel.current < 170) return
+    const d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY
+    if (Math.abs(d) < 8) return
+    wheel.current = e.timeStamp
+    pick(at + Math.sign(d))
+  }
+
+  const enter = (name: string) => { save('owner', name); setOwner(name) }
+
+  const load = async (file: File) => {
+    if (locked) return
+    setNote('Reading ' + file.name)
+    try {
+      const { instance, missing } = await bring(file)
+      if (missing && !instance.mods.length) return setNote("CurseForge packs can't be imported yet")
+      if (finder?.kind === 'mod') {
+        const had = new Set(now.mods.map((m) => m.id))
+        const fresh = instance.mods.filter((m) => !had.has(m.id))
+        change({ mods: [...fresh, ...now.mods] })
+        setNote(`${fresh.length} added` + (missing ? `, ${missing} not found` : ''))
+        return
+      }
+      add(instance)
+      if (missing) { setShown('Mods'); setPanel('Mods'); setNote(`${missing} not found`) }
+    } catch {
+      setNote(`Couldn't import ${file.name}`)
+    }
+  }
+
+  const add = (i: Partial<Instance>, hit?: Hit) => {
+    if (locked) return
+    if (finder?.kind === 'mod' && hit) {
+      if (!now.mods.some((m) => m.id === hit.project_id)) change({ mods: [{ id: hit.project_id, name: hit.title, icon: hit.icon_url, on: true }, ...now.mods] })
+      return
+    }
+    const fresh: Instance = { id: crypto.randomUUID(), name: '', version: '', loader: 'Vanilla', mods: [], worlds: [], shots: [], memory: 4, ...i, progress: 0 }
+    setList((l) => [...l, fresh])
+    setFinder(null)
+    setNote('')
+    setPanel(null)
+    setRow(0)
+    setAt(list.length)
+  }
+
+  const tiles = useMemo(() => list.map((i, n) => (
+    <button key={i.id} data-tile className="tile" tabIndex={-1} aria-label={i.name} aria-current={n === at} disabled={busy} onClick={() => setAt(n)} onDoubleClick={() => act(0)}>
+      <Art name={i.name} src={i.icon} />
+      {i.progress !== undefined && <span className="ring" style={{ '--p': i.progress } as CSSProperties} />}
+    </button>
+  )), [list, at, busy])
+
+  return (
+    <main className={[booting && 'booting', locked && 'locked', run && 'running', panel && 'paneled'].filter(Boolean).join(' ')}>
+      <canvas ref={canvas} className="sky" aria-hidden="true" />
+      <p className="boot" aria-hidden="true">Daggry</p>
+      {locked && !booting && <SignIn done={enter} />}
+      <div ref={stage} className="stage" inert={locked} onWheel={roll}>
+        <div className="corner" inert={busy}>
+          <button className="icon" aria-label="Options" onClick={() => setOptions(true)}><Glyph d="M3 6h8M15 6h2M3 14h2M9 14h8M13 4v4M7 12v4" /></button>
+        </div>
+        <div className="rail">
+          {tiles}
+          <button data-tile className="tile new" tabIndex={-1} aria-label="New instance" disabled={busy} onClick={() => (extra ? setFinder({ kind: 'modpack' }) : setAt(list.length))}><Glyph d="M10 4v12M4 10h12" /></button>
+        </div>
+
+        <section className="under" inert={busy} aria-label={extra ? 'New instance' : now.name}>
+          <div key={extra ? 'new' : now.id} className="title" aria-live="polite">
+            <h2>{extra ? 'New instance' : now.name}</h2>
+            {!extra && <p>{now.loader === 'Vanilla' ? now.version : `${now.loader} ${now.version}`}</p>}
+          </div>
+          <nav ref={menu} aria-label="Instance" style={{ '--row': extra ? 0 : row } as CSSProperties}>
+            <i className="glide" aria-hidden="true" />
+            {extra ? <button className="on" onClick={() => setFinder({ kind: 'modpack' })}>Create</button>
+              : items.map((name, n) => (
+                <button key={name} data-row={n} className={n === row ? 'on' : ''} aria-expanded={n ? panel === name : undefined} disabled={n === 0 && now.progress !== undefined} onFocus={() => setRow(n)} onClick={() => act(n)}>
+                  {n === 0 && now.progress !== undefined ? `Installing ${Math.round(now.progress * 100)}%` : name}
+                </button>))}
+          </nav>
+        </section>
+
+        <section className="panel" inert={!panel || busy} aria-label={shown}>
+          <div key={shown + now.id} className="page">{shown === 'Mods' && !finder && note && <p className="note" role="status">{note}</p>}<Panel item={shown} now={now} change={change} find={() => { setNote(''); setFinder({ kind: 'mod' }) }} /></div>
+        </section>
+
+        <section className="launch" inert={!busy} aria-label="Launch">
+          <h2>{now.name}</h2>
+          <div className="bar" role="progressbar" aria-label={run?.step ?? 'Launch'} aria-valuenow={Math.round((run?.n ?? 0) * 100)}><i style={{ transform: `scaleX(${run?.n ?? 0})` }} /></div>
+          <p role="status">{run?.step ?? ''}</p>
+          <button className="add" onClick={() => setRun(null)}>{run?.step === 'Running' ? 'Stop' : 'Cancel'}</button>
+        </section>
+      </div>
+
+      {finder && <Find kind={finder.kind} into={finder.kind === 'mod' ? now : undefined} close={() => { setFinder(null); setNote('') }} add={add} load={load} note={note} />}
+      {options && (
+        <Window title="Options" close={() => setOptions(false)}>
+          <div className="fields">
+            <label>Sky<select value={mode} onChange={(e) => setMode(e.target.value as Mode)}><option value="auto">Time of day</option><option value="dawn">Dawn</option><option value="day">Day</option><option value="dusk">Dusk</option><option value="night">Night</option></select></label>
+            <div className="line">{owner}<button className="add" onClick={() => { setOptions(false); setPanel(null); enter('') }}>Sign out</button></div>
+            <div className="line">Animations<Switch label="Animations" on={motion} flip={() => setMotion(!motion)} /></div>
+          </div>
+        </Window>
+      )}
+    </main>
+  )
+}
