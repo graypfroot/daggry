@@ -1,20 +1,20 @@
 # daggry
 
-minecraft launcher i'm making. daggry is norwegian for daybreak.
+yet another minecraft launcher. the others work fine, i just got sick of looking at them. (norwegian for daybreak, since every other sunrise name was taken)
 
-you can't play with it yet, right now it's mostly the menus. searching modrinth and importing modpacks or modlists works, signing in and starting the game doesn't.
+not usable yet. the ui is mostly there, modrinth search works, importing modpacks and modlists works. login, installing and launching don't exist yet.
 
-when it's done you'll need a microsoft account that owns java edition, and it won't download the game until you're signed in. no cracked accounts, no offline accounts.
+login will be microsoft only, and the account has to own java edition or it won't download the game. no cracked accounts, no offline accounts, don't open an issue about it.
 
-## running it
+## dev
 
 ```
 npm install
 npm run dev
 ```
 
-mods and packs come from [modrinth](https://modrinth.com).
+mods and packs come from [modrinth](https://modrinth.com). curseforge wants an api key, so that's a later problem.
 
-questions or problems: daggry@hourofjoy.wiki
+daggry@hourofjoy.wiki if something's on fire.
 
 Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft.
