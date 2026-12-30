@@ -40,50 +40,40 @@ button:hover { background: rgb(8 10 28 / .95); }
 </head>
 <body>
 <canvas id="sky" aria-hidden="true"></canvas>
-<button id="pause" type="button">Pause background</button>
+<button id="pause" type="button">pause background</button>
 <div class="wrap">
   <header>
     <h1>Daggry</h1>
-    <p>A desktop launcher for Minecraft: Java Edition</p>
-    <p class="state">In development. There is no download yet.</p>
+    <p>a launcher for Minecraft: Java Edition</p>
+    <p class="state">still working on it, there's no download yet</p>
     <p class="state">Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft.</p>
   </header>
   <main>
-    <figure><img src="home.jpg" width="1600" height="999" alt="Daggry's home screen: a row of instances with Play, Mods, Worlds, Screenshots and Settings under the selected one"></figure>
+    <figure><img src="home.jpg" width="1600" height="999" alt="home screen with the instances in a row and the menu under them"></figure>
     <div class="pair">
-      <figure><img src="mods.jpg" width="1600" height="999" alt="The mod list of an instance, with a switch next to each mod"></figure>
-      <figure><img src="signin.jpg" width="1600" height="999" alt="The sign-in screen with a Sign in with Microsoft button"></figure>
+      <figure><img src="mods.jpg" width="1600" height="999" alt="mod list with on and off switches"></figure>
+      <figure><img src="signin.jpg" width="1600" height="999" alt="sign in screen"></figure>
     </div>
     <div class="facts">
       <section>
-        <h2>What it's for</h2>
-        <ul>
-          <li>Keeping separate instances, each with its own version, mods and worlds</li>
-          <li>Finding mods and modpacks on Modrinth</li>
-          <li>Importing modpacks and modlists</li>
-        </ul>
+        <h2>what it does</h2>
+        <p>every instance gets its own version, mods and worlds. you can grab mods and packs from modrinth, or import a modpack or modlist you already have.</p>
       </section>
       <section>
-        <h2>Progress</h2>
-        <p>The interface, Modrinth search and reading of modpack files work today. Microsoft sign-in, installing and launching the game are not built yet. The screenshots are from the current build.</p>
+        <h2>what works so far</h2>
+        <p>the menus, searching modrinth and opening modpack files. signing in, installing and actually playing don't work yet.</p>
       </section>
       <section>
-        <h2>Owning the game</h2>
-        <div>
-          <p>Daggry will require a Microsoft account that owns Minecraft: Java Edition. It won't download any game files before that is confirmed, and it won't have offline or cracked accounts.</p>
-          <p>Game files will come straight from Mojang. Daggry will never host them.</p>
-        </div>
+        <h2>you need to own the game</h2>
+        <p>you'll have to sign in with a microsoft account that owns Minecraft: Java Edition before it downloads any of the game. no cracked accounts, no offline accounts. the game files come from mojang, i don't host them.</p>
       </section>
       <section>
-        <h2>Accounts and privacy</h2>
-        <div>
-          <p>Sign-in will happen on Microsoft's own page in your browser, so Daggry never sees your password. It will be used to confirm you own the game, read your Minecraft profile and start the game.</p>
-          <p>Sign-in tokens will stay on your computer and will only be sent to the Microsoft, Xbox and Minecraft services that need them.</p>
-        </div>
+        <h2>your account</h2>
+        <p>you'll sign in on microsoft's site in your browser, so daggry never sees your password. it's only for checking you own the game, getting your profile and starting it. the login stays on your pc and only gets sent to microsoft, xbox and minecraft.</p>
       </section>
       <section>
-        <h2>Contact</h2>
-        <p>Daggry is made by <a href="https://github.com/graypfroot">graypfroot</a>, who is responsible for it. The <a href="https://github.com/graypfroot/daggry">code is on GitHub</a> under GPL-3.0.<br>Email: <a href="mailto:daggry@hourofjoy.wiki">daggry@hourofjoy.wiki</a></p>
+        <h2>contact</h2>
+        <p>made by <a href="https://github.com/graypfroot">graypfroot</a>, so anything wrong with it is on me and not mojang. <a href="mailto:daggry@hourofjoy.wiki">daggry@hourofjoy.wiki</a><br><a href="https://github.com/graypfroot/daggry">code's on github</a>, GPL-3.0</p>
       </section>
     </div>
   </main>
@@ -94,7 +84,7 @@ button:hover { background: rgb(8 10 28 / .95); }
 const sky = startSky(document.getElementById('sky'))
 const button = document.getElementById('pause')
 let still = matchMedia('(prefers-reduced-motion: reduce)').matches
-const show = () => { sky.still(still); button.textContent = still ? 'Play background' : 'Pause background' }
+const show = () => { sky.still(still); button.textContent = still ? 'play background' : 'pause background' }
 button.onclick = () => { still = !still; show() }
 sky.tint([0.27, 0.36, 0.72])
 show()

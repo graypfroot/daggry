@@ -88,9 +88,9 @@ in float glow; uniform float fade; out vec4 o;
 void main(){ float d = length(gl_PointCoord - .5) * 2.; o = vec4(vec3(1., .96, .98) * smoothstep(1., .0, d) * glow * fade, 1.); }`
 
 function startSky(canvas                   ) {
-  const nothing = { tint(_     ) {}, mode(_      ) {}, go(_        ) {}, still(_         ) {}, stop() {} }
+  const noop = { tint(_     ) {}, mode(_      ) {}, go(_        ) {}, still(_         ) {}, stop() {} }
   const gl = canvas.getContext('webgl2', { antialias: true, alpha: false })
-  if (!gl) return nothing
+  if (!gl) return noop
 
   const program = (vert        , frag        ) => {
     const p = gl.createProgram()

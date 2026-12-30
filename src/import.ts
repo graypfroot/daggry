@@ -1,9 +1,9 @@
 import { strFromU8, unzipSync } from 'fflate'
 import { lookup, newest, type Instance, type Loader, type Mod, type Project } from './data'
 
-export type Brought = { instance: Pick<Instance, 'name' | 'version' | 'loader' | 'mods'>; missing: number }
+export type Imported = { instance: Pick<Instance, 'name' | 'version' | 'loader' | 'mods'>; missing: number }
 
-const wanted = /^(?:[^/]+\/)?(modrinth\.index\.json|manifest\.json|mmc-pack\.json|instance\.cfg)$/
+const packFiles = /^(?:[^/]+\/)?(modrinth\.index\.json|manifest\.json|mmc-pack\.json|instance\.cfg)$/
 const loaders: Record<string, Loader> = {
   'fabric-loader': 'Fabric', 'quilt-loader': 'Quilt', forge: 'Forge', neoforge: 'NeoForge', fabric: 'Fabric', quilt: 'Quilt',
   'net.fabricmc.fabric-loader': 'Fabric', 'org.quiltmc.quilt-loader': 'Quilt', 'net.minecraftforge': 'Forge', 'net.neoforged': 'NeoForge',
@@ -13,8 +13,8 @@ const asMod = (p: Project): Mod => ({ id: p.id, name: p.title, icon: p.icon_url,
 const loose = (path: string): Mod => ({ id: path, name: path.split('/').at(-1)!.replace(/\.(jar|zip)(\.disabled)?$/, ''), on: !path.endsWith('.disabled') })
 const bare = (file: string) => file.replace(/\.[^.]+$/, '')
 
-async function fromZip(file: File): Promise<Brought> {
-  const files = unzipSync(new Uint8Array(await file.arrayBuffer()), { filter: (f) => wanted.test(f.name) && f.originalSize < 20_000_000 })
+async function fromZip(file: File): Promise<Imported> {
+  const files = unzipSync(new Uint8Array(await file.arrayBuffer()), { filter: (f) => packFiles.test(f.name) && f.originalSize < 20_000_000 })
   const read = (name: string) => {
     const key = Object.keys(files).sort((a, b) => a.length - b.length).find((k) => k.split('/').at(-1) === name)
     return key ? strFromU8(files[key]) : undefined
@@ -76,14 +76,15 @@ export function readList(text: string) {
   return { slugs: [...slugs], other }
 }
 
-async function fromList(file: File): Promise<Brought> {
+async function fromList(file: File): Promise<Imported> {
   if (file.size > 2_000_000) throw new Error('size')
   const { slugs, other } = readList(await file.text())
   if (!slugs.length && !other) throw new Error('empty')
+  // everyone writes Mod Menu and the slug is modmenu, ugh
   const close = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '')
   const all = (await lookup([...new Set(slugs.flatMap((s) => [s, close(s)]))])).filter((p) => p.project_type === 'mod')
-  const picked = slugs.map((s) => all.find((p) => p.slug.toLowerCase() === s.toLowerCase() || p.id === s) ?? all.find((p) => close(p.slug) === close(s)))
-  const found = [...new Set(picked.filter((p) => !!p))]
+  const matched = slugs.map((s) => all.find((p) => p.slug.toLowerCase() === s.toLowerCase() || p.id === s) ?? all.find((p) => close(p.slug) === close(s)))
+  const found = [...new Set(matched.filter((p) => !!p))]
   if (!found.length) throw new Error('nothing')
   const best = (options: string[][]) => {
     const count = new Map<string, number>()
@@ -95,11 +96,11 @@ async function fromList(file: File): Promise<Brought> {
   const kind = ['fabric', 'neoforge', 'forge', 'quilt'].find((k) => kinds.includes(k)) ?? 'fabric'
   const shared = new Set(best(found.map((p) => (p.game_versions ?? []).filter((v) => /^\d+(\.\d+)+$/.test(v)))))
   const ordered = found.reduce((a, p) => ((p.game_versions?.length ?? 0) > a.length ? p.game_versions! : a), [] as string[])
-  return { missing: picked.filter((p) => !p).length + other, instance: { name: bare(file.name), loader: loaders[kind], version: newest(ordered.filter((v) => shared.has(v))), mods: found.map(asMod) } }
+  return { missing: matched.filter((p) => !p).length + other, instance: { name: bare(file.name), loader: loaders[kind], version: newest(ordered.filter((v) => shared.has(v))), mods: found.map(asMod) } }
 }
 
 export const accepts = '.mrpack,.zip,.txt,.md,.html,.csv,.json'
 
-export function bring(file: File) {
+export function importFile(file: File) {
   return /\.(mrpack|zip)$/i.test(file.name) ? fromZip(file) : fromList(file)
 }

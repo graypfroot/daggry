@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
-import { dress, loaderOf, newest, releases, search, starter, type Hit, type Instance } from './data'
-import { accepts, bring } from './import'
+import { loadArt, loaderOf, newest, releases, search, samples, type Hit, type Instance } from './data'
+import { accepts, importFile } from './import'
 import { flushSync } from 'react-dom'
 import { startRail } from './rail'
 import { startSky, type Mode } from './sky'
@@ -9,6 +9,7 @@ const items = ['Play', 'Mods', 'Worlds', 'Screenshots', 'Settings'] as const
 type Item = (typeof items)[number]
 type Finder = { kind: 'modpack' | 'mod' } | null
 
+// yellow packs turned the whole sky into mud
 const rgb = (n: number) => {
   const c = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => v / 255)
   const top = Math.max(...c, 0.01)
@@ -24,23 +25,23 @@ function Art({ name, src }: { name: string; src?: string }) {
   return src && !bad ? <img src={src} alt="" draggable={false} onError={() => setBad(true)} /> : <span className="letter" aria-hidden="true">{name[0]}</span>
 }
 
-function Switch({ label, on, flip }: { label: string; on: boolean; flip: () => void }) {
-  return <button className="switch" role="switch" aria-checked={on} aria-label={label} onClick={flip}><i /></button>
+function Switch({ label, on, toggle }: { label: string; on: boolean; toggle: () => void }) {
+  return <button className="switch" role="switch" aria-checked={on} aria-label={label} onClick={toggle}><i /></button>
 }
 
 function Window({ title, close, children, wide }: { title: string; close: () => void; children: ReactNode; wide?: boolean }) {
   const box = useRef<HTMLDialogElement>(null)
   useEffect(() => { box.current?.showModal(); box.current?.querySelector<HTMLElement>('input[type=search]')?.focus() }, [])
-  const leave = () => {
+  const closeIt = () => {
     const d = box.current
     if (!d || d.classList.contains('leaving')) return
     d.classList.add('leaving')
     setTimeout(close, 200)
   }
   return (
-    <dialog ref={box} className={wide ? 'window wide' : 'window'} aria-label={title} onCancel={(e) => { e.preventDefault(); leave() }} onClick={(e) => e.target === e.currentTarget && leave()}>
+    <dialog ref={box} className={wide ? 'window wide' : 'window'} aria-label={title} onCancel={(e) => { e.preventDefault(); closeIt() }} onClick={(e) => e.target === e.currentTarget && closeIt()}>
       <div className="inside">
-        <header><h2>{title}</h2><button className="icon" aria-label="Close" onClick={leave}><Glyph d="M5 5l10 10M15 5L5 15" /></button></header>
+        <header><h2>{title}</h2><button className="icon" aria-label="Close" onClick={closeIt}><Glyph d="M5 5l10 10M15 5L5 15" /></button></header>
         {children}
       </div>
     </dialog>
@@ -53,12 +54,12 @@ function SignIn({ done }: { done: (name: string) => void }) {
   const [step, setStep] = useState<'' | 'browser' | 'owns' | 'no'>('')
   useEffect(() => {
     if (step !== 'browser' && step !== 'owns') return
-    const wait = setTimeout(() => {
+    const timer = setTimeout(() => {
       if (step === 'browser') setStep('owns')
       else if (new URLSearchParams(location.search).get('owns') === 'no') setStep('no')
       else done('Player')
     }, 1500)
-    return () => clearTimeout(wait)
+    return () => clearTimeout(timer)
   }, [step])
   const waiting = step === 'browser' || step === 'owns'
   return (
@@ -83,11 +84,11 @@ function Find({ kind, into, close, add, load, note }: { kind: 'modpack' | 'mod';
   useEffect(() => {
     const stop = new AbortController()
     setFailed(false)
-    const wait = setTimeout(() => {
+    const timer = setTimeout(() => {
       const work = vanilla ? releases(stop.signal).then(setVersions) : search(kind, query, into, stop.signal).then(setHits)
       work.catch(() => stop.signal.aborted || setFailed(true))
     }, query ? 220 : 0)
-    return () => { clearTimeout(wait); stop.abort() }
+    return () => { clearTimeout(timer); stop.abort() }
   }, [kind, query, vanilla, into?.id])
 
   const had = new Set(into?.mods.map((m) => m.id))
@@ -122,7 +123,7 @@ function Panel({ item, now, change, find }: { item: Item; now: Instance; change:
       {now.mods.length ? <ul className="rows">{now.mods.map((m) => (
         <li key={m.id} className={m.on ? '' : 'off'}>
           <span className="art"><Art name={m.name} src={m.icon} /></span><b>{m.name}</b>
-          <Switch label={m.name} on={m.on} flip={() => change({ mods: now.mods.map((o) => (o.id === m.id ? { ...o, on: !o.on } : o)) })} />
+          <Switch label={m.name} on={m.on} toggle={() => change({ mods: now.mods.map((o) => (o.id === m.id ? { ...o, on: !o.on } : o)) })} />
         </li>))}</ul> : <p className="none">No mods</p>}
     </>
   )
@@ -159,7 +160,7 @@ export function App() {
   const menu = useRef<HTMLElement>(null)
   const sky = useRef<ReturnType<typeof startSky>>(null)
   const rail = useRef<ReturnType<typeof startRail>>(null)
-  const [list, setList] = useState(starter)
+  const [list, setList] = useState(samples)
   const [at, setAt] = useState(0)
   const [row, setRow] = useState(0)
   const [panel, setPanel] = useState<Item | null>(null)
@@ -181,17 +182,17 @@ export function App() {
   useEffect(() => {
     sky.current = startSky(canvas.current!)
     rail.current = startRail(stage.current!)
-    dress(starter).then((fresh) => setList((l) => l.map((i) => fresh.find((f) => f.id === i.id) ?? i))).catch(() => {})
+    loadArt(samples).then((fresh) => setList((l) => l.map((i) => fresh.find((f) => f.id === i.id) ?? i))).catch(() => {})
     return () => { sky.current?.stop(); rail.current?.stop() }
   }, [])
 
   useEffect(() => {
     if (!booting) return
-    const wait = setTimeout(() => setBooting(false), 2300)
+    const timer = setTimeout(() => setBooting(false), 2300)
     const skip = () => setBooting(false)
     addEventListener('keydown', skip)
     addEventListener('pointerdown', skip)
-    return () => { clearTimeout(wait); removeEventListener('keydown', skip); removeEventListener('pointerdown', skip) }
+    return () => { clearTimeout(timer); removeEventListener('keydown', skip); removeEventListener('pointerdown', skip) }
   }, [booting])
 
   useEffect(() => { rail.current?.to(at); sky.current?.tint(extra || now.color === undefined ? plain : rgb(now.color)) }, [at, extra, now.color])
@@ -207,28 +208,28 @@ export function App() {
 
   useEffect(() => {
     if (!run || run.step === 'Running') return
-    const wait = setTimeout(() => {
+    const timer = setTimeout(() => {
       const n = Math.min(1, run.n + 0.008 + Math.random() * 0.02)
       setRun({ n, step: n < 0.55 ? 'Checking files' : n < 1 ? 'Starting' : 'Running' })
     }, 60)
-    return () => clearTimeout(wait)
+    return () => clearTimeout(timer)
   }, [run])
 
   const loading = list.some((i) => i.progress !== undefined)
   useEffect(() => {
     if (!loading) return
-    const beat = setInterval(() => setList((l) => l.map((i) => {
+    const timer = setInterval(() => setList((l) => l.map((i) => {
       if (i.progress === undefined) return i
       const n = i.progress + 0.02 + Math.random() * 0.05
       return { ...i, progress: n >= 1 ? undefined : n }
     })), 90)
-    return () => clearInterval(beat)
+    return () => clearInterval(timer)
   }, [loading])
 
   const change = useCallback((c: Partial<Instance>) => setList((l) => l.map((i) => (i.id === now.id ? { ...i, ...c } : i))), [now.id])
 
-  const pick = (i: number) => setAt(Math.max(0, Math.min(list.length, i)))
-  const act = (n: number) => {
+  const goTo = (i: number) => setAt(Math.max(0, Math.min(list.length, i)))
+  const clickRow = (n: number) => {
     if (locked) return
     setRow(n)
     if (extra) return setFinder({ kind: 'modpack' })
@@ -245,40 +246,40 @@ export function App() {
     if (e.key === 'Escape') { if (run) setRun(null); else setPanel(null); return }
     const el = e.target as HTMLElement
     if (run || el.closest('.panel') || el.matches('input, select')) return
-    if (e.key === 'Enter' && el === document.body) return act(row)
+    if (e.key === 'Enter' && el === document.body) return clickRow(row)
     const side = { ArrowLeft: -1, ArrowRight: 1 }[e.key]
     const down = { ArrowUp: -1, ArrowDown: 1 }[e.key]
     if (!side && !down) return
     e.preventDefault()
     const next = down ? Math.max(0, Math.min(items.length - 1, row + down)) : row
     flushSync(() => {
-      if (side) { pick(at + side); if (at + side >= list.length) setPanel(null) }
+      if (side) { goTo(at + side); if (at + side >= list.length) setPanel(null) }
       setRow(next)
     })
     ;(menu.current?.querySelector<HTMLElement>(`[data-row="${next}"]:enabled`) ?? menu.current?.querySelector<HTMLElement>('button:enabled'))?.focus()
   }
   useEffect(() => {
-    const hear = (e: KeyboardEvent) => keys.current(e)
-    addEventListener('keydown', hear)
-    return () => removeEventListener('keydown', hear)
+    const onKey = (e: KeyboardEvent) => keys.current(e)
+    addEventListener('keydown', onKey)
+    return () => removeEventListener('keydown', onKey)
   }, [])
 
   const wheel = useRef(0)
-  const roll = (e: React.WheelEvent) => {
+  const onWheelRow = (e: React.WheelEvent) => {
     if (locked || run || panel || e.timeStamp - wheel.current < 170) return
     const d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY
     if (Math.abs(d) < 8) return
     wheel.current = e.timeStamp
-    pick(at + Math.sign(d))
+    goTo(at + Math.sign(d))
   }
 
-  const enter = (name: string) => { save('owner', name); setOwner(name) }
+  const signIn = (name: string) => { save('owner', name); setOwner(name) }
 
   const load = async (file: File) => {
     if (locked) return
     setNote('Reading ' + file.name)
     try {
-      const { instance, missing } = await bring(file)
+      const { instance, missing } = await importFile(file)
       if (missing && !instance.mods.length) return setNote("CurseForge packs can't be imported yet")
       if (finder?.kind === 'mod') {
         const had = new Set(now.mods.map((m) => m.id))
@@ -310,7 +311,7 @@ export function App() {
   }
 
   const tiles = useMemo(() => list.map((i, n) => (
-    <button key={i.id} data-tile className="tile" tabIndex={-1} aria-label={i.name} aria-current={n === at} disabled={busy} onClick={() => setAt(n)} onDoubleClick={() => act(0)}>
+    <button key={i.id} data-tile className="tile" tabIndex={-1} aria-label={i.name} aria-current={n === at} disabled={busy} onClick={() => setAt(n)} onDoubleClick={() => clickRow(0)}>
       <Art name={i.name} src={i.icon} />
       {i.progress !== undefined && <span className="ring" style={{ '--p': i.progress } as CSSProperties} />}
     </button>
@@ -320,8 +321,8 @@ export function App() {
     <main className={[booting && 'booting', locked && 'locked', run && 'running', panel && 'paneled'].filter(Boolean).join(' ')}>
       <canvas ref={canvas} className="sky" aria-hidden="true" />
       <p className="boot" aria-hidden="true">Daggry</p>
-      {locked && !booting && <SignIn done={enter} />}
-      <div ref={stage} className="stage" inert={locked} onWheel={roll}>
+      {locked && !booting && <SignIn done={signIn} />}
+      <div ref={stage} className="stage" inert={locked} onWheel={onWheelRow}>
         <div className="corner" inert={busy}>
           <button className="icon" aria-label="Options" onClick={() => setOptions(true)}><Glyph d="M3 6h8M15 6h2M3 14h2M9 14h8M13 4v4M7 12v4" /></button>
         </div>
@@ -339,7 +340,7 @@ export function App() {
             <i className="glide" aria-hidden="true" />
             {extra ? <button className="on" onClick={() => setFinder({ kind: 'modpack' })}>Create</button>
               : items.map((name, n) => (
-                <button key={name} data-row={n} className={n === row ? 'on' : ''} aria-expanded={n ? panel === name : undefined} disabled={n === 0 && now.progress !== undefined} onFocus={() => setRow(n)} onClick={() => act(n)}>
+                <button key={name} data-row={n} className={n === row ? 'on' : ''} aria-expanded={n ? panel === name : undefined} disabled={n === 0 && now.progress !== undefined} onFocus={() => setRow(n)} onClick={() => clickRow(n)}>
                   {n === 0 && now.progress !== undefined ? `Installing ${Math.round(now.progress * 100)}%` : name}
                 </button>))}
           </nav>
@@ -362,8 +363,8 @@ export function App() {
         <Window title="Options" close={() => setOptions(false)}>
           <div className="fields">
             <label>Sky<select value={mode} onChange={(e) => setMode(e.target.value as Mode)}><option value="auto">Time of day</option><option value="dawn">Dawn</option><option value="day">Day</option><option value="dusk">Dusk</option><option value="night">Night</option></select></label>
-            <div className="line">{owner}<button className="add" onClick={() => { setOptions(false); setPanel(null); enter('') }}>Sign out</button></div>
-            <div className="line">Animations<Switch label="Animations" on={motion} flip={() => setMotion(!motion)} /></div>
+            <div className="line">{owner}<button className="add" onClick={() => { setOptions(false); setPanel(null); signIn('') }}>Sign out</button></div>
+            <div className="line">Animations<Switch label="Animations" on={motion} toggle={() => setMotion(!motion)} /></div>
           </div>
         </Window>
       )}
