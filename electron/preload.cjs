@@ -18,6 +18,8 @@ contextBridge.exposeInMainWorld('daggry', {
   findIn: () => ipcRenderer.invoke('findin'),
   bring: (id, key) => ipcRenderer.invoke('bring', id, key),
   copy: (id, from) => ipcRenderer.invoke('copy', id, from),
+  tune: (id, version) => ipcRenderer.invoke('tune', id, version),
+  tryArgs: (version, memory, args) => ipcRenderer.invoke('tryargs', version, memory, args),
   folder: (id) => ipcRenderer.invoke('folder', id),
   setup: (id, spec, bytes) => ipcRenderer.invoke('setup', id, spec, bytes),
   addMods: (id, spec, ids) => ipcRenderer.invoke('addmods', id, spec, ids),

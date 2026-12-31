@@ -2,6 +2,7 @@ const test = require('node:test')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
+const { hardware, suggest } = require('../electron/tune.cjs')
 const { findAll, lookIn, copyIn, describe } = require('../electron/find.cjs')
 const { zipSync, strToU8 } = require('fflate')
 const crypto = require('node:crypto')
@@ -150,6 +151,23 @@ run('window size and java arguments', async (_pc, _mojang, store) => {
   assert.deepEqual(args.slice(-4), ['--width', '1600', '--height', '900'])
   assert.equal(buildArgs(p, { ...how, size: 'full' }).at(-1), '--fullscreen')
   assert.deepEqual(buildArgs(p, { ...how, size: '1600x900 --demo' }), buildArgs(p, how))
+})
+
+test('suggestions fit the pc', () => {
+  const theirs = { arguments: { 'default-user-jvm': [{ value: ['-Xms2G', '-Xmx4G', '-XX:MaxRAMPercentage=25', '-XX:+AlwaysPreTouch'] }, { rules: [{ action: 'allow' }], value: ['-XX:+UseZGC'] }, { rules: [{ action: 'allow', os: { name: 'beos' } }], value: ['-XX:+UseG1GC'] }] } }
+  const big = { threads: 24, total: 31.4 }
+  assert.deepEqual(suggest(theirs, 0, big), { memory: 4, groups: [['-XX:+UseZGC'], ['-XX:+AlwaysPreTouch']] })
+  const weak = suggest(theirs, 60, { threads: 2, total: 3.9 })
+  assert.equal(weak.memory, 2)
+  assert.equal(weak.groups.length, 1)
+  assert.ok(weak.groups[0].includes('-XX:+UseG1GC'))
+  assert.ok(suggest(null, 0, big).groups[0].includes('-XX:+UseG1GC'))
+  const java21 = { javaVersion: { majorVersion: 21 } }
+  assert.deepEqual(suggest(java21, 64, big), { memory: 6, groups: [['-XX:+UseZGC', '-XX:+ZGenerational']] })
+  assert.ok(suggest(java21, 64, { threads: 8, total: 7.8 }).groups[0].includes('-XX:+UseG1GC'))
+  const memory = (total, mods) => suggest(null, mods, { threads: 8, total }).memory
+  assert.deepEqual([memory(7.8, 0), memory(7.8, 200), memory(15.7, 0), memory(15.7, 64), memory(15.7, 200), memory(63, 200), memory(1.9, 0)], [2, 4, 4, 6, 8, 8, 2])
+  assert.ok(hardware().total > 0 && hardware().threads > 0)
 })
 
 run('newest quilt that isn\'t a beta', async (_pc, _mojang, store) => {

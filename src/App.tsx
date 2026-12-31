@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
-import { loadArt, loaderOf, loaders, nameMods, newest, releases, search, samples, type Hit, type Instance, type Loader, type Mod } from './data'
-import { desktop, errors, paint, problems, steps, type Brought, type Found, type Progress, type Result, type Spec, type Update } from './desktop'
+import { isAuto, loadArt, loaderOf, loaders, nameMods, newest, releases, search, samples, type Hit, type Instance, type Loader, type Mod } from './data'
+import { desktop, errors, paint, problems, reasons, sampleTune, steps, type Brought, type Found, type Progress, type Result, type Spec, type Tune, type Update } from './desktop'
 import { accepts, importFile } from './import'
 import { readPicture } from './picture'
 import { flushSync } from 'react-dom'
@@ -156,6 +156,8 @@ function Find({ kind, into, close, add, load, note, take }: { take: (f: Found) =
 
 const sizes = ['1280x720', '1600x900', '1920x1080', '2560x1440']
 
+const wordsIn = (args: string): string[] => args.match(/(?:"[^"]*"|[^\s"])+/g) ?? []
+
 function Settings({ now, change, busy, drop, copy }: { now: Instance; change: (c: Partial<Instance>) => void; busy: boolean; drop: () => void; copy: () => void }) {
   const picker = useRef<HTMLInputElement>(null)
   const chooser = useRef<HTMLButtonElement>(null)
@@ -167,6 +169,36 @@ function Settings({ now, change, busy, drop, copy }: { now: Instance; change: (c
     return () => stop.abort()
   }, [])
 
+  const [full, setFull] = useState(() => saved('settings', 'simple') === 'advanced')
+  const [tune, setTune] = useState<Tune | null>(null)
+  const [wrong, setWrong] = useState('')
+  const count = now.mods.filter((m) => m.on).length
+  useEffect(() => {
+    let gone = false
+    const got = desktop ? desktop.tune(now.id, now.version) : Promise.resolve(sampleTune)
+    got.then((t) => { if (!gone) setTune(t) }, () => {})
+    return () => { gone = true }
+  }, [now.id, now.version, count, busy])
+
+  const auto = isAuto(now)
+  const memory = auto && tune ? tune.memory : now.memory
+  const args = auto ? tune?.groups.flat().join('\n') ?? '' : now.args ?? ''
+  const installed = tune ? Math.ceil(tune.total / 2) * 2 : 0
+  const own = (c: Partial<Instance>) => change({ auto: false, memory, args: args || undefined, ...c })
+  const asked = useRef(0)
+  const test = (a: string) => {
+    const mine = ++asked.current
+    desktop?.tryArgs(now.version, memory, a).then((r) => { if (mine === asked.current) setWrong(r.error ?? '') }, () => {})
+  }
+  useEffect(() => { if (full && !auto && args) test(args) }, [full, now.id, now.version])
+  const has = (group: string[]) => { const w = wordsIn(args); return group.every((a) => w.includes(a)) }
+  const flip = (group: string[]) => {
+    const w = wordsIn(args)
+    const next = (has(group) ? w.filter((a) => !group.includes(a)) : [...w, ...group.filter((a) => !w.includes(a))]).join('\n')
+    own({ args: next || undefined })
+    test(next)
+  }
+
   const swap = (c: { version?: string; loader?: Loader }) => {
     const was = now.was ?? (now.ready ? { version: now.version, loader: now.loader, loaderVersion: now.loaderVersion } : undefined)
     const next = { version: now.version, loader: now.loader, ...c }
@@ -176,7 +208,7 @@ function Settings({ now, change, busy, drop, copy }: { now: Instance; change: (c
 
   return (
     <>
-      <header><h2>Settings</h2></header>
+      <header><h2>Settings</h2><div className="tabs">{[false, true].map((v) => <button key={String(v)} aria-pressed={full === v} onClick={() => { setFull(v); save('settings', v ? 'advanced' : 'simple') }}>{v ? 'Advanced' : 'Simple'}</button>)}</div></header>
       <div className="fields">
         <div className="line"><span>Icon{bad && <small role="alert">Couldn't read that image</small>}</span>
           <span className="pick">
@@ -193,9 +225,17 @@ function Settings({ now, change, busy, drop, copy }: { now: Instance; change: (c
         <label>Name<input value={now.name} maxLength={60} onChange={(e) => change({ name: e.target.value })} /></label>
         <label>Version<select value={now.version} disabled={busy} onChange={(e) => swap({ version: e.target.value })}>{(versions.includes(now.version) ? versions : [now.version, ...versions]).map((v) => <option key={v}>{v}</option>)}</select></label>
         <label>Loader<select value={now.loader} disabled={busy} onChange={(e) => swap({ loader: e.target.value as Loader })}>{loaders.map((l) => <option key={l}>{l}</option>)}</select></label>
-        <label>Memory<span className="range"><input type="range" min={2} max={16} value={now.memory} aria-valuetext={`${now.memory} GB`} onChange={(e) => change({ memory: +e.target.value })} /><output>{now.memory} GB</output></span></label>
         <label>Window<select value={now.size ?? ''} onChange={(e) => change({ size: e.target.value || undefined })}><option value="">Default</option>{sizes.map((s) => <option key={s} value={s}>{s.replace('x', ' × ')}</option>)}<option value="full">Fullscreen</option></select></label>
-        <label>Java arguments<input value={now.args ?? ''} maxLength={4000} spellCheck={false} onChange={(e) => change({ args: e.target.value || undefined })} /></label>
+        {full && tune && <div className="line">This PC<span className="spec">{tune.cpu}, {tune.threads} threads, {installed} GB</span></div>}
+        <div className="line"><span>Automatic memory and Java{auto && tune && <small>{tune.memory} of {installed} GB</small>}</span><Switch label="Automatic memory and Java" on={auto} toggle={() => { asked.current++; setWrong(''); if (auto) own({}); else change({ auto: true, args: undefined }) }} /></div>
+        {(full || !auto) && <label>Memory<span className="range"><input type="range" min={2} max={Math.max(memory, tune ? Math.floor(tune.total * 0.75) : 16)} value={memory} aria-valuetext={`${memory} GB`} onChange={(e) => own({ memory: +e.target.value })} /><output>{memory} GB</output></span></label>}
+        {full && <>
+          <label className="tall">Java arguments<textarea rows={Math.min(8, Math.max(3, args.split('\n').length))} value={args} maxLength={4000} spellCheck={false} aria-invalid={!!wrong} aria-describedby="wrong" onChange={(e) => { asked.current++; setWrong(''); own({ args: e.target.value || undefined }) }} onBlur={(e) => { if (e.target.value !== args || !auto) test(e.target.value) }} /></label>
+          <p id="wrong" className="wrong" role="status">{wrong && `Java won't start: ${wrong === 'odd' ? 'something in there is off' : wrong}`}</p>
+          <ul className="rows flags">{tune?.groups.map((g) => (
+            <li key={g[0]}><span className="what"><b>{g.find((a) => /Use\w+GC$/.test(a)) ?? g[0]}</b><small>{reasons.find(([r]) => r.test(g.join(' ')))?.[1] ?? 'Mojang uses this one'}</small></span><Switch label={g.find((a) => /Use\w+GC$/.test(a)) ?? g[0]} on={has(g)} toggle={() => flip(g)} /></li>
+          ))}</ul>
+        </>}
         <div className="line does">
           {desktop && <button className="add" onClick={() => desktop?.folder(now.id)}>Open folder</button>}
           <button className="add" disabled={busy} onClick={copy}>Duplicate</button>
@@ -355,7 +395,7 @@ export function App() {
     if (error && error !== 'stopped' && error !== 'locked') patch(id, { problem: problems[error] ?? problems.odd })
   }
 
-  const spec = (i: Instance): Spec => ({ version: i.version, loader: i.loader, loaderVersion: i.loaderVersion, memory: i.memory, size: i.size, args: i.args, pack: i.pack, mods: i.wants })
+  const spec = (i: Instance): Spec => ({ version: i.version, loader: i.loader, loaderVersion: i.loaderVersion, memory: i.memory, auto: isAuto(i), size: i.size, args: i.args, pack: i.pack, mods: i.wants })
   const seen = async (id: string, r: Brought) => patch(id, {
     worlds: r.worlds.map((name) => ({ name, mode: '' })),
     shots: r.shots.map((s) => `shot://${id}/${encodeURIComponent(s)}`),

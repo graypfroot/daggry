@@ -67,4 +67,4 @@ async function launch(p, how) {
   return game
 }
 
-module.exports = { launch, buildArgs }
+module.exports = { launch, buildArgs, split }

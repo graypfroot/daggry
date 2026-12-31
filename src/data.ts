@@ -17,6 +17,7 @@ export type Instance = {
   mods: Mod[]
   worlds: World[]
   memory: number
+  auto?: boolean
   progress?: number
   loaderVersion?: string
   ready?: boolean
@@ -36,6 +37,8 @@ async function get<T>(path: string, signal?: AbortSignal): Promise<T> {
   if (!r.ok) throw new Error(String(r.status))
   return r.json()
 }
+
+export const isAuto = (i: Instance) => i.auto ?? (i.memory === 4 && !i.args)
 
 export const newest = (list: string[]) => list.filter((v) => /^\d+(\.\d+)+$/.test(v)).at(-1) ?? '1.21.1'
 

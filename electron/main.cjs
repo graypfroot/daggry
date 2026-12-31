@@ -5,8 +5,9 @@ const path = require('node:path')
 const { pathToFileURL } = require('node:url')
 const auth = require('./auth.cjs')
 const { copyIn, describe, findAll, lookIn, places } = require('./find.cjs')
-const { install } = require('./install.cjs')
+const { getInfo, install } = require('./install.cjs')
 const { launch } = require('./launch.cjs')
+const { hardware, suggest, tryArgs } = require('./tune.cjs')
 const { makeUpdates } = require('./updates.cjs')
 const { addMods, getPack, unpack } = require('./mods.cjs')
 
@@ -235,10 +236,21 @@ handle('addmods', (id, spec, ids) => {
   })
 })
 
+const modCount = (id) => {
+  try { return fs.readdirSync(path.join(gameDir(id), 'mods')).filter((f) => /\.jar$/i.test(f)).length } catch { return 0 }
+}
+const gigs = (n) => Math.min(64, Math.max(1, Math.round(Number(n) || 4)))
+const infoFor = async (version) => {
+  if (!account || !/^[\w.+ -]+$/.test(version)) return null
+  try { return JSON.parse(fs.readFileSync(path.join(inData('game'), 'versions', version, `${version}.json`), 'utf8')) } catch {}
+  return getInfo(version, inData('game')).catch(() => null)
+}
+handle('tune', async (id, version) => ({ ...hardware(), ...suggest(await infoFor(version), modCount(id)) }))
+handle('tryargs', async (version, memory, args) => (account ? tryArgs(await infoFor(version), inData('game'), gigs(memory), args) : {}))
+
 let game = null
 handle('play', (id, spec) => {
   const how = howTo(spec)
-  const memory = Math.min(64, Math.max(1, Math.round(Number(spec.memory) || 4)))
   return job(id, 'Checking files', async (progress, signal) => {
     if (game) return { error: 'running' }
     await fresh()
@@ -246,12 +258,13 @@ handle('play', (id, spec) => {
     signal.throwIfAborted()
     if (!account) return { error: 'locked' }
     const dir = gameDir(id)
-    const mine = await launch(p, { store: how.store, dir, natives: path.join(inData('natives'), spec.version), account, memory, size: spec.size, args: spec.args, brand: app.getVersion() })
-    game = mine
+    const tuned = spec.auto ? suggest(p.info, modCount(id)) : null
+    const run = await launch(p, { store: how.store, dir, natives: path.join(inData('natives'), spec.version), account, memory: tuned?.memory ?? gigs(spec.memory), args: tuned ? tuned.groups.flat().join(' ') : spec.args, size: spec.size, brand: app.getVersion() })
+    game = run
     game.id = id
-    mine.once('exit', (code) => {
+    run.once('exit', (code) => {
       game = null
-      describe(dir).then((d) => win?.webContents.send('closed', { id, bad: !!code && !mine.asked, ...d }))
+      describe(dir).then((d) => win?.webContents.send('closed', { id, bad: !!code && !run.asked, ...d }))
     })
     return {}
   })

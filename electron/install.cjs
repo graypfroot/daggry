@@ -88,10 +88,14 @@ async function javaFiles(name, signal) {
   return { files, links, exe: `java/${name}/${javaExe}` }
 }
 
-async function plan(version, { store, loader = 'Vanilla', loaderVersion, signal }) {
+async function getInfo(version, store, signal) {
   const entry = (await getJson(from.manifest, signal)).versions.find((v) => v.id === version)
   if (!entry) throw fail('noversion')
-  const info = await checked(entry.url, { sha1: entry.sha1 }, inside(store, `versions/${version}/${version}.json`), signal)
+  return checked(entry.url, { sha1: entry.sha1 }, inside(store, `versions/${version}/${version}.json`), signal)
+}
+
+async function plan(version, { store, loader = 'Vanilla', loaderVersion, signal }) {
+  const info = await getInfo(version, store, signal)
   const profile = await loaderProfile(loader, version, loaderVersion, store, signal)
 
   const files = new Map()
@@ -150,4 +154,4 @@ async function install(version, { store, spots, progress, signal, patching = () 
   return p
 }
 
-module.exports = { install, plan, applies }
+module.exports = { install, plan, applies, getInfo, javaExe }

@@ -7,7 +7,8 @@ export type Found = { key: string; from: string; name: string; version: string; 
 export type Progress = { id: string; what: string; n: number }
 export type Update = { state: 'idle' | 'checking' | 'current' | 'available' | 'downloading' | 'ready' | 'failed'; version?: string; n?: number }
 type Failed = { error: string }
-export type Spec = { version: string; loader: Loader; loaderVersion?: string; memory?: number; size?: string; args?: string; pack?: string; mods?: string[] }
+export type Spec = { version: string; loader: Loader; loaderVersion?: string; memory?: number; auto?: boolean; size?: string; args?: string; pack?: string; mods?: string[] }
+export type Tune = { cpu: string; threads: number; total: number; memory: number; groups: string[][] }
 export type Brought = { mods: { file: string; sha1: string }[]; worlds: string[]; shots: string[] }
 
 declare global {
@@ -24,6 +25,8 @@ declare global {
       findIn(): Promise<Found[] | null>
       bring(id: string, key: string): Promise<Brought | Failed>
       copy(id: string, from: string): Promise<Brought | Failed>
+      tune(id: string, version: string): Promise<Tune>
+      tryArgs(version: string, memory: number, args: string): Promise<{ error?: string }>
       folder(id: string): Promise<void>
       setup(id: string, spec: Spec, bytes?: Uint8Array): Promise<(Brought & Spec & { skipped: number; error?: string }) | Failed>
       addMods(id: string, spec: Spec, ids: string[]): Promise<(Brought & { skipped: number }) | Failed>
@@ -87,6 +90,16 @@ export const problems: Record<string, string> = {
   noversion: "Mojang doesn't have this version",
   odd: "That didn't work",
 }
+
+export const reasons: [RegExp, string][] = [
+  [/UseZGC/, 'Cleans up memory while you play, so fewer freezes'],
+  [/UseG1GC/, 'Cleans up memory in short steps'],
+  [/CompactObjectHeaders/, 'Uses a little less memory'],
+  [/AlwaysPreTouch/, 'Claims memory up front instead of mid-game'],
+  [/StringDeduplication/, "Doesn't store the same text twice"],
+]
+
+export const sampleTune: Tune = { cpu: 'Ryzen 7 7800X3D', threads: 16, total: 31.2, memory: 4, groups: [['-XX:+UseZGC'], ['-XX:+UseCompactObjectHeaders'], ['-XX:+AlwaysPreTouch'], ['-XX:+UseStringDeduplication']] }
 
 const light = (c: number[]) => {
   const [r, g, b] = c.map((v) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4))
