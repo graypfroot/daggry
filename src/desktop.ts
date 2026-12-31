@@ -6,7 +6,7 @@ export type Found = { key: string; from: string; name: string; version: string; 
 export type Progress = { id: string; what: string; n: number }
 export type Update = { state: 'idle' | 'checking' | 'current' | 'available' | 'downloading' | 'ready' | 'failed'; version?: string; n?: number }
 type Failed = { error: string }
-export type Spec = { version: string; loader: Loader; loaderVersion?: string; memory?: number; pack?: string; mods?: string[] }
+export type Spec = { version: string; loader: Loader; loaderVersion?: string; memory?: number; size?: string; args?: string; pack?: string; mods?: string[] }
 export type Brought = { mods: { file: string; sha1: string }[]; worlds: string[]; shots: string[] }
 
 declare global {
@@ -22,6 +22,8 @@ declare global {
       find(): Promise<Found[]>
       findIn(): Promise<Found[] | null>
       bring(id: string, key: string): Promise<Brought | Failed>
+      copy(id: string, from: string): Promise<Brought | Failed>
+      folder(id: string): Promise<void>
       setup(id: string, spec: Spec, bytes?: Uint8Array): Promise<(Brought & Spec & { skipped: number; error?: string }) | Failed>
       addMods(id: string, spec: Spec, ids: string[]): Promise<(Brought & { skipped: number }) | Failed>
       play(id: string, spec: Spec): Promise<{ error?: string }>

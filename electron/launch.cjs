@@ -7,7 +7,15 @@ const { inside, put } = require('./net.cjs')
 
 const flat = (list = []) => list.flatMap((a) => (typeof a === 'string' ? a : applies(a.rules) ? a.value : []))
 
-function buildArgs(p, { store, dir, natives, account, memory, brand = '0' }) {
+const split = (text) => (String(text ?? '').slice(0, 4000).match(/(?:"[^"]*"|[^\s"])+/g) ?? []).map((a) => a.replaceAll('"', ''))
+
+function windowArgs(size) {
+  if (size === 'full') return ['--fullscreen']
+  const [, w, h] = /^(\d{3,4})x(\d{3,4})$/.exec(size ?? '') ?? []
+  return w ? ['--width', w, '--height', h] : []
+}
+
+function buildArgs(p, { store, dir, natives, account, memory, size, args, brand = '0' }) {
   const at = (f) => path.join(store, f)
   const fill = {
     auth_player_name: account.name, auth_uuid: account.id, auth_access_token: account.token, auth_session: `token:${account.token}:${account.id}`, auth_xuid: '', clientid: '', user_type: 'msa', user_properties: '{}',
@@ -22,10 +30,12 @@ function buildArgs(p, { store, dir, natives, account, memory, brand = '0' }) {
   const game = p.info.arguments ? flat(p.info.arguments.game) : old.split(' ')
   return [
     `-Xmx${memory}G`,
+    ...split(args),
     ...[...jvm, ...flat(p.profile?.arguments?.jvm)].map(sub),
     ...(p.logFile ? [p.logArg.replace('${path}', at(p.logFile))] : []),
     p.profile?.mainClass ?? p.info.mainClass,
     ...[...game, ...flat(p.profile?.arguments?.game)].map(sub),
+    ...windowArgs(size),
   ]
 }
 

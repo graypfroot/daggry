@@ -53,7 +53,7 @@ nav button:disabled { color: #ffffff9e; }
 .tile:not([aria-current=true]):hover::after { background: #ffffff1c; }
 .tile.new svg { width: 38%; height: 38%; }
 .tile.new { display: grid; place-items: center; }
-.letter { display: grid; place-items: center; width: 100%; height: 100%; font-size: calc(var(--big, 44px) * .42); font-weight: 300; background: #ffffff14; text-transform: uppercase; }
+.letter { display: grid; place-items: center; width: 100%; height: 100%; font-size: calc(var(--big, 44px) * min(.42, 1.4 / var(--of, 1))); font-weight: 300; background: #ffffff14; text-transform: uppercase; }
 .ring { position: absolute; inset: 0; background: conic-gradient(#0000 calc(var(--p) * 1turn), #000000a6 0); transition: --p .1s linear; }
 @property --p { syntax: '<number>'; inherits: true; initial-value: 0; }
 
@@ -126,6 +126,9 @@ nav .halt { position: absolute; z-index: 1; top: 0; left: 238px; width: 42px; pa
 .fields label, .line { display: flex; align-items: center; justify-content: space-between; gap: 24px; min-height: 48px; }
 .fields input:not([type=range]), .fields select, input[type=search] { height: 38px; padding: 0 12px; border: 0; border-radius: 10px; background: #ffffff1f; box-shadow: inset 0 0 0 1px #ffffff2b; }
 .fields input:not([type=range]), .fields select { width: 240px; }
+select:disabled { color: #ffffffb0; }
+.pick { display: flex; align-items: center; gap: 10px; }
+.does { justify-content: flex-start; flex-wrap: wrap; gap: 10px; margin-top: 6px; }
 option { background: #1b1d2c; }
 .range { display: flex; align-items: center; gap: 12px; width: 240px; }
 .range input { flex: 1; min-width: 0; accent-color: var(--accent); }

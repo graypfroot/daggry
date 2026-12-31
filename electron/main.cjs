@@ -155,6 +155,23 @@ handle('bring', (id, key) => {
     return describe(to)
   })
 })
+handle('copy', (id, from) => {
+  const old = gameDir(from)
+  if (id === from) throw new Error('bad copy')
+  return job(id, 'Copying', async (progress, signal) => {
+    if (game?.id === from) return { error: 'running' }
+    const to = gameDir(id)
+    if (fs.existsSync(to)) throw new Error('already there')
+    fs.mkdirSync(old, { recursive: true })
+    await copyIn(old, to, { progress, signal })
+    return describe(to)
+  })
+})
+handle('folder', async (id) => {
+  const dir = gameDir(id)
+  fs.mkdirSync(dir, { recursive: true })
+  await shell.openPath(dir)
+})
 const loaders = ['Vanilla', 'Fabric', 'Quilt', 'Forge', 'NeoForge']
 function howTo(spec) {
   if (typeof spec?.version !== 'string' || !loaders.includes(spec.loader)) throw new Error('bad spec')
@@ -226,7 +243,7 @@ handle('play', (id, spec) => {
     signal.throwIfAborted()
     if (!account) return { error: 'locked' }
     const dir = gameDir(id)
-    const mine = await launch(p, { store: how.store, dir, natives: path.join(inData('natives'), spec.version), account, memory, brand: app.getVersion() })
+    const mine = await launch(p, { store: how.store, dir, natives: path.join(inData('natives'), spec.version), account, memory, size: spec.size, args: spec.args, brand: app.getVersion() })
     game = mine
     game.id = id
     mine.once('exit', (code) => {

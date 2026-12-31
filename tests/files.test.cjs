@@ -126,6 +126,16 @@ run('neoforge gets patched once', async (_pc, mojang, store) => {
   assert.equal(ran.length, 2)
 })
 
+run('window size and java arguments', async (_pc, _mojang, store) => {
+  const p = await install('1.21.1', { store })
+  const how = { store, dir: '/g', natives: '/n', memory: 4, account: { name: 'Steve', id: 'abc', token: 'tok' } }
+  const args = buildArgs(p, { ...how, size: '1600x900', args: ' -Xmx8G  -Da="b c" ' })
+  assert.deepEqual(args.slice(0, 3), ['-Xmx4G', '-Xmx8G', '-Da=b c'])
+  assert.deepEqual(args.slice(-4), ['--width', '1600', '--height', '900'])
+  assert.equal(buildArgs(p, { ...how, size: 'full' }).at(-1), '--fullscreen')
+  assert.deepEqual(buildArgs(p, { ...how, size: '1600x900 --demo' }), buildArgs(p, how))
+})
+
 run('newest quilt that isn\'t a beta', async (_pc, _mojang, store) => {
   const p = await install('1.21.1', { store, loader: 'Quilt' })
   assert.equal(p.profile.loaderVersion, '0.30.2')

@@ -1,4 +1,7 @@
-export type Loader = 'Vanilla' | 'Fabric' | 'NeoForge' | 'Forge' | 'Quilt'
+import type { Picture } from './picture'
+
+export const loaders = ['Vanilla', 'Fabric', 'Forge', 'NeoForge', 'Quilt'] as const
+export type Loader = (typeof loaders)[number]
 export type Mod = { id: string; name: string; icon?: string; on: boolean; file?: string }
 export type World = { name: string; mode: string }
 export type Instance = {
@@ -7,6 +10,7 @@ export type Instance = {
   slug?: string
   icon?: string
   color?: number
+  own?: Picture
   shots: string[]
   loader: Loader
   version: string
@@ -19,6 +23,9 @@ export type Instance = {
   pack?: string
   wants?: string[]
   problem?: string
+  size?: string
+  args?: string
+  was?: { version: string; loader: Loader; loaderVersion?: string }
 }
 export type Hit = { project_id: string; title: string; author: string; icon_url: string; color: number | null; versions: string[]; categories: string[]; display_categories: string[] }
 

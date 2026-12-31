@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
-import { loadArt, loaderOf, nameMods, newest, releases, search, samples, type Hit, type Instance, type Mod } from './data'
+import { loadArt, loaderOf, loaders, nameMods, newest, releases, search, samples, type Hit, type Instance, type Loader, type Mod } from './data'
 import { desktop, errors, paint, problems, steps, type Brought, type Found, type Progress, type Result, type Spec, type Update } from './desktop'
 import { accepts, importFile } from './import'
+import { readPicture } from './picture'
 import { flushSync } from 'react-dom'
 import { startRail } from './rail'
 import { startSky, type Mode } from './sky'
@@ -23,7 +24,8 @@ const plain: [number, number, number] = [0.22, 0.48, 0.42]
 function Art({ name, src }: { name: string; src?: string }) {
   const [bad, setBad] = useState(false)
   useEffect(() => setBad(false), [src])
-  return src && !bad ? <img src={src} alt="" draggable={false} onError={() => setBad(true)} /> : <span className="letter" aria-hidden="true">{name[0]}</span>
+  const text = /^\d+(\.\d+)+/.exec(name)?.[0].slice(0, 7) ?? name[0] ?? ''
+  return src && !bad ? <img src={src} alt="" draggable={false} onError={() => setBad(true)} /> : <span className="letter" style={{ '--of': text.length } as CSSProperties} aria-hidden="true">{text}</span>
 }
 
 function Switch({ label, on, toggle }: { label: string; on: boolean; toggle: () => void }) {
@@ -150,7 +152,59 @@ function Find({ kind, into, close, add, load, note, take }: { take: (f: Found) =
   )
 }
 
-function Panel({ item, now, change, find, drop, dropMod }: { drop: () => void; dropMod: (m: Mod) => void; item: Item; now: Instance; change: (c: Partial<Instance>) => void; find: () => void }) {
+const sizes = ['1280x720', '1600x900', '1920x1080', '2560x1440']
+
+function Settings({ now, change, busy, drop, copy }: { now: Instance; change: (c: Partial<Instance>) => void; busy: boolean; drop: () => void; copy: () => void }) {
+  const picker = useRef<HTMLInputElement>(null)
+  const chooser = useRef<HTMLButtonElement>(null)
+  const [bad, setBad] = useState(false)
+  const [versions, setVersions] = useState<string[]>([])
+  useEffect(() => {
+    const stop = new AbortController()
+    releases(stop.signal).then(setVersions).catch(() => {})
+    return () => stop.abort()
+  }, [])
+
+  const swap = (c: { version?: string; loader?: Loader }) => {
+    const was = now.was ?? (now.ready ? { version: now.version, loader: now.loader, loaderVersion: now.loaderVersion } : undefined)
+    const next = { version: now.version, loader: now.loader, ...c }
+    const back = !!was && was.version === next.version && was.loader === next.loader
+    change({ ...next, loaderVersion: back ? was.loaderVersion : undefined, ready: back, was: back ? undefined : was, problem: undefined })
+  }
+
+  return (
+    <>
+      <header><h2>Settings</h2></header>
+      <div className="fields">
+        <div className="line"><span>Icon{bad && <small role="alert">Couldn't read that image</small>}</span>
+          <span className="pick">
+            <span className="art"><Art name={now.name} src={now.own?.src ?? now.icon} /></span>
+            <button ref={chooser} className="add" aria-label="Choose icon" onClick={() => picker.current?.click()}>Choose</button>
+            {now.own && <button className="add" aria-label="Remove icon" onClick={() => { chooser.current?.focus(); change({ own: undefined }) }}>Remove</button>}
+          </span>
+          <input ref={picker} type="file" hidden accept="image/png,image/jpeg,image/webp,image/gif,image/bmp,image/avif" aria-label="Icon" onChange={(e) => {
+            const f = e.target.files?.[0]
+            e.target.value = ''
+            if (f) readPicture(f).then((own) => { setBad(false); change({ own }) }, () => setBad(true))
+          }} />
+        </div>
+        <label>Name<input value={now.name} maxLength={60} onChange={(e) => change({ name: e.target.value })} /></label>
+        <label>Version<select value={now.version} disabled={busy} onChange={(e) => swap({ version: e.target.value })}>{(versions.includes(now.version) ? versions : [now.version, ...versions]).map((v) => <option key={v}>{v}</option>)}</select></label>
+        <label>Loader<select value={now.loader} disabled={busy} onChange={(e) => swap({ loader: e.target.value as Loader })}>{loaders.map((l) => <option key={l}>{l}</option>)}</select></label>
+        <label>Memory<span className="range"><input type="range" min={2} max={16} value={now.memory} aria-valuetext={`${now.memory} GB`} onChange={(e) => change({ memory: +e.target.value })} /><output>{now.memory} GB</output></span></label>
+        <label>Window<select value={now.size ?? ''} onChange={(e) => change({ size: e.target.value || undefined })}><option value="">Default</option>{sizes.map((s) => <option key={s} value={s}>{s.replace('x', ' × ')}</option>)}<option value="full">Fullscreen</option></select></label>
+        <label>Java arguments<input value={now.args ?? ''} maxLength={4000} spellCheck={false} onChange={(e) => change({ args: e.target.value || undefined })} /></label>
+        <div className="line does">
+          {desktop && <button className="add" onClick={() => desktop?.folder(now.id)}>Open folder</button>}
+          <button className="add" disabled={busy} onClick={copy}>Duplicate</button>
+          <button className="add" onClick={drop}>Delete instance</button>
+        </div>
+      </div>
+    </>
+  )
+}
+
+function Panel({ item, now, change, find, drop, dropMod, copy, busy }: { copy: () => void; busy: boolean; drop: () => void; dropMod: (m: Mod) => void; item: Item; now: Instance; change: (c: Partial<Instance>) => void; find: () => void }) {
   if (item === 'Mods') return (
     <>
       <header><h2>Mods</h2>{now.loader !== 'Vanilla' && <button className="add" onClick={find}>Add mods</button>}</header>
@@ -182,17 +236,7 @@ function Panel({ item, now, change, find, drop, dropMod }: { drop: () => void; d
       {now.shots.length ? <div className="shots">{now.shots.map((s, n) => <a key={s} href={s} target="_blank" rel="noreferrer" aria-label={`Screenshot ${n + 1}`}><img src={s} alt="" loading="lazy" /></a>)}</div> : <p className="none">No screenshots</p>}
     </>
   )
-  return (
-    <>
-      <header><h2>Settings</h2></header>
-      <div className="fields">
-        <label>Name<input value={now.name} maxLength={60} onChange={(e) => change({ name: e.target.value })} /></label>
-        <label>Memory<span className="range"><input type="range" min={2} max={16} value={now.memory} aria-valuetext={`${now.memory} GB`} onChange={(e) => change({ memory: +e.target.value })} /><output>{now.memory} GB</output></span></label>
-        {!desktop && <label>Java<select defaultValue="Automatic"><option>Automatic</option><option>25</option><option>21</option><option>17</option><option>8</option></select></label>}
-        <div className="line"><button className="add" onClick={drop}>Delete instance</button></div>
-      </div>
-    </>
-  )
+  return <Settings now={now} change={change} busy={busy} drop={drop} copy={copy} />
 }
 
 const saved = (key: string, other: string) => { try { return localStorage.getItem(key) ?? other } catch { return other } }
@@ -233,6 +277,7 @@ export function App() {
   const extra = at >= list.length
   const now = list[Math.min(at, list.length - 1)] ?? nobody
   const busy = !!run
+  const color = now.own ? now.own.color : now.color
   const job = work[now.id] ?? (now.progress === undefined ? undefined : { id: now.id, what: 'Installing', n: now.progress })
 
   useEffect(() => {
@@ -268,7 +313,7 @@ export function App() {
     return () => { clearTimeout(timer); removeEventListener('keydown', skip); removeEventListener('pointerdown', skip) }
   }, [booting])
 
-  useEffect(() => { rail.current?.to(at); sky.current?.tint(extra || now.color === undefined ? plain : rgb(now.color)) }, [at, extra, now.color])
+  useEffect(() => { rail.current?.to(at); sky.current?.tint(extra || color === undefined ? plain : rgb(color)) }, [at, extra, color])
   useEffect(() => { rail.current?.open(!!panel) }, [panel])
   useEffect(() => { rail.current?.go(busy); sky.current?.go(busy ? 1 : 0) }, [busy])
   useEffect(() => { sky.current?.mode(mode); save('sky', mode) }, [mode])
@@ -308,7 +353,7 @@ export function App() {
     if (error && error !== 'stopped' && error !== 'locked') patch(id, { problem: problems[error] ?? problems.odd })
   }
 
-  const spec = (i: Instance): Spec => ({ version: i.version, loader: i.loader, loaderVersion: i.loaderVersion, memory: i.memory, pack: i.pack, mods: i.wants })
+  const spec = (i: Instance): Spec => ({ version: i.version, loader: i.loader, loaderVersion: i.loaderVersion, memory: i.memory, size: i.size, args: i.args, pack: i.pack, mods: i.wants })
   const seen = async (id: string, r: Brought) => patch(id, {
     worlds: r.worlds.map((name) => ({ name, mode: '' })),
     shots: r.shots.map((s) => `shot://${id}/${encodeURIComponent(s)}`),
@@ -320,7 +365,7 @@ export function App() {
     const r = await desktop!.setup(i.id, spec(i), bytes)
     if (!('mods' in r)) return finish(i.id, r.error)
     await seen(i.id, r)
-    patch(i.id, { version: r.version, loader: r.loader, loaderVersion: r.loaderVersion, ...(r.error ? {} : { ready: true, pack: undefined, wants: undefined }), ...(r.skipped ? { problem: `${r.skipped} mods don't support ${r.version}` } : {}) })
+    patch(i.id, { version: r.version, loader: r.loader, loaderVersion: r.loaderVersion, ...(r.error ? {} : { ready: true, was: undefined, pack: undefined, wants: undefined }), ...(r.skipped ? { problem: `${r.skipped} mods don't support ${r.version}` } : {}) })
     finish(i.id, r.error)
   }
 
@@ -381,6 +426,19 @@ export function App() {
     }
     await seen(fresh.id, r)
     await install(fresh)
+  }
+
+  const copy = async (i: Instance) => {
+    const fresh: Instance = { ...i, id: crypto.randomUUID(), name: `${i.name} copy`.slice(0, 60), problem: undefined }
+    show(fresh)
+    if (!desktop) return
+    start(fresh.id, 'Copying')
+    const r = await desktop.copy(fresh.id, i.id)
+    if (!('error' in r)) { await seen(fresh.id, r); return finish(fresh.id) }
+    finish(fresh.id)
+    setList((l) => l.filter((o) => o.id !== fresh.id))
+    setAt(list.indexOf(i))
+    if (r.error !== 'stopped') patch(i.id, { problem: problems[r.error] ?? problems.odd })
   }
 
   const goTo = (i: number) => setAt(Math.max(0, Math.min(list.length, i)))
@@ -479,7 +537,7 @@ export function App() {
 
   const tiles = useMemo(() => list.map((i, n) => (
     <button key={i.id} data-tile className="tile" tabIndex={-1} aria-label={i.name} aria-current={n === at} disabled={busy} onClick={() => setAt(n)} onDoubleClick={() => clickRow(0)}>
-      <Art name={i.name} src={i.icon} />
+      <Art name={i.name} src={i.own?.src ?? i.icon} />
       {(work[i.id] || i.progress !== undefined) && <span className="ring" style={{ '--p': work[i.id]?.n ?? i.progress } as CSSProperties} />}
     </button>
   )), [list, at, busy, work])
@@ -503,7 +561,7 @@ export function App() {
         <section className="under" inert={busy} aria-label={extra ? 'New instance' : now.name}>
           <div key={extra ? 'new' : now.id} className="title" aria-live="polite">
             <h2>{extra ? 'New instance' : now.name}</h2>
-            {!extra && <p>{now.loader === 'Vanilla' ? now.version : `${now.loader} ${now.version}`}</p>}
+            {!extra && <p>{now.loader !== 'Vanilla' ? `${now.loader} ${now.version}` : now.name === now.version ? 'Vanilla' : now.version}</p>}
             {!extra && now.problem && <p role="alert">{now.problem}</p>}
           </div>
           <nav ref={menu} aria-label="Instance" style={{ '--row': extra ? 0 : row } as CSSProperties}>
@@ -518,7 +576,7 @@ export function App() {
         </section>
 
         <section className="panel" inert={!panel || busy} aria-label={shown}>
-          <div key={shown + now.id} className="page">{shown === 'Mods' && !finder && note && <p className="note" role="status">{note}</p>}<Panel item={shown} now={now} change={change} drop={() => setDropping(true)} dropMod={dropMod} find={() => { setNote(''); setFinder({ kind: 'mod' }) }} /></div>
+          <div key={shown + now.id} className="page">{shown === 'Mods' && !finder && note && <p className="note" role="status">{note}</p>}<Panel item={shown} now={now} change={change} busy={!!job} copy={() => copy(now)} drop={() => setDropping(true)} dropMod={dropMod} find={() => { setNote(''); setFinder({ kind: 'mod' }) }} /></div>
         </section>
 
         <section className="launch" inert={!busy} aria-label="Launch">
