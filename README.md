@@ -1,3 +1,5 @@
+<img src="build/icon.svg" width="96" alt="">
+
 # daggry
 
 yet another minecraft launcher. the others work fine, i just got sick of looking at them. (norwegian for daybreak, since every other sunrise name was taken)
