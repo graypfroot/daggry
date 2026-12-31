@@ -101,9 +101,51 @@ run('fabric, java and the command line', async (_pc, _m, store) => {
   for (const f of cp) assert.ok(fs.existsSync(f), f)
   assert.deepEqual(args.slice(args.indexOf('net.fabricmc.Knot')), ['net.fabricmc.Knot', '--username', 'Steve', '--gameDir', '/games/my world', '--accessToken', 'tok'])
   assert.ok(!args.some((a) => a.includes('${')))
-  await assert.rejects(install('1.21.1', { store, loader: 'Forge' }), { code: 'loader' })
   await assert.rejects(install('1.21.1', { store, loader: 'Fabric', loaderVersion: '../../x' }), { code: 'odd' })
   await assert.rejects(install('1.21.1', { store, loader: 'Fabric', loaderVersion: '9.9' }), { code: 'noloader' })
+})
+
+run('neoforge gets patched once', async (_pc, mojang, store) => {
+  const ran = []
+  const run = async (_java, args) => { ran.push(args); fs.writeFileSync(args[args.indexOf('--patch-out') + 1], mojang.patched) }
+  const p = await install('1.21.1', { store, loader: 'NeoForge', run })
+  assert.equal(p.profile.loaderVersion, '21.1.90')
+  assert.equal(ran.length, 1)
+  assert.equal(ran[0][2], 'some.very.long.name.that.wraps.over.the.limit.Patcher')
+  assert.equal(ran[0].at(-1), 'client')
+  assert.equal(fs.readFileSync(ran[0][ran[0].indexOf('--apply') + 1], 'utf8'), 'patches')
+  assert.ok(fs.existsSync(ran[0][ran[0].indexOf('--clean') + 1]))
+  const args = buildArgs(p, { store, dir: '/g', natives: '/n', memory: 4, account: { name: 'Steve', id: 'a', token: 't' } })
+  assert.match(args[args.indexOf('-cp') + 1], /neoforge-21\.1\.90-client\.jar.*own-1\.jar/)
+  assert.deepEqual(args.slice(-2), ['--fml', '1'])
+
+  await install('1.21.1', { store, loader: 'NeoForge', loaderVersion: '21.1.90', run })
+  assert.equal(ran.length, 1)
+  fs.writeFileSync(path.join(store, 'libraries/net/neoforged/neoforge/21.1.90/neoforge-21.1.90-client.jar'), 'messed with')
+  await install('1.21.1', { store, loader: 'NeoForge', run })
+  assert.equal(ran.length, 2)
+})
+
+run('bad patches are refused', async (_pc, mojang, store) => {
+  const wrong = async (_java, args) => fs.writeFileSync(args[args.indexOf('--patch-out') + 1], 'wrong')
+  await assert.rejects(install('1.21.1', { store, loader: 'NeoForge', run: wrong }), { code: 'patch' })
+  await assert.rejects(install('1.21.1', { store, loader: 'NeoForge', run: async () => {} }), { code: 'patch' })
+  await assert.rejects(install('1.21.1', { store, loader: 'NeoForge', loaderVersion: '9' }), { code: 'noloader' })
+  mojang.installer['maven/../../../evil.jar'] = 'evil'
+  mojang.neo()
+  fs.rmSync(path.join(store, 'loaders'), { recursive: true })
+  await assert.rejects(install('1.21.1', { store, loader: 'NeoForge' }), { code: 'odd' })
+  mojang.files['/neo/neoforge/21.1.90/neoforge-21.1.90-installer.jar'] = Buffer.from('swapped')
+  fs.rmSync(path.join(store, 'loaders'), { recursive: true, force: true })
+  await assert.rejects(install('1.21.1', { store, loader: 'NeoForge' }), { code: 'damaged' })
+})
+
+run('old forge', async (_pc, _m, store) => {
+  const p = await install('1.21.1', { store, loader: 'Forge' })
+  assert.equal(p.profile.loaderVersion, '1.2.3')
+  assert.equal(fs.readFileSync(path.join(store, p.classpath[0]), 'utf8'), 'forge itself')
+  assert.match(p.classpath[1], /dep-1\.jar$/)
+  assert.ok(!p.classpath.some((c) => c.includes('server')))
 })
 
 run('mods bring what they need', async (_pc, mojang, dir) => {

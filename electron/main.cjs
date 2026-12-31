@@ -195,7 +195,7 @@ handle('setup', (id, spec, bytes) => {
     const kept = { version: how.version ?? spec.version, loader: how.loader, loaderVersion: how.loaderVersion, skipped, ...(await describe(dir)) }
     say('Installing')
     try {
-      const p = await install(kept.version, { ...how, signal, progress: show })
+      const p = await install(kept.version, { ...how, signal, progress: show, patching: () => say('Patching') })
       kept.loaderVersion = p.profile?.loaderVersion ?? kept.loaderVersion
     } catch (e) {
       if (signal.aborted) throw e

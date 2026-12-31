@@ -4,6 +4,7 @@ const http = require('node:http')
 const os = require('node:os')
 const path = require('node:path')
 const { DatabaseSync } = require('node:sqlite')
+const { zipSync, strToU8 } = require('fflate')
 
 const sha1 = (b) => crypto.createHash('sha1').update(b).digest('hex')
 const put = (root, at, data) => {
@@ -72,7 +73,7 @@ exports.fakeMojang = async (from, { java = 'java' } = {}) => {
   f.publish = () => { const v = add('/v.json', f.info); f.files['/m.json'] = Buffer.from(JSON.stringify({ versions: [{ id: '1.21.1', url: v.url, sha1: v.sha1 }] })) }
   f.publish()
   const exe = { win32: 'bin/javaw.exe', darwin: 'jre.bundle/Contents/Home/bin/java' }[process.platform] ?? 'bin/java'
-  const list = [{ manifest: add('/java.json', { files: { bin: { type: 'directory' }, [exe]: { type: 'file', executable: true, downloads: { raw: add('/javaw', java) } } } }) }]
+  const list = [{ manifest: add('/java.json', { files: { bin: { type: 'directory' }, [exe]: { type: 'file', executable: true, downloads: { raw: add('/javaw', java) } }, 'bin/java.exe': { type: 'file', executable: true, downloads: { raw: add('/java.exe', java) } } } }) }]
   add('/all.json', Object.fromEntries(['windows-x64', 'windows-arm64', 'linux', 'mac-os', 'mac-os-arm64'].map((k) => [k, { 'java-runtime-delta': list }])))
   add('/fabric/1.21.1', [{ loader: { version: '0.18.0-beta', stable: false } }, { loader: { version: '0.17.0', stable: true } }])
   add('/fabric/1.21.1/0.17.0/profile/json', { mainClass: 'net.fabricmc.Knot', arguments: { game: [], jvm: ['-DFabricMcEmu= net.minecraft.client.main.Main '] }, libraries: [{ name: 'net.fabricmc:fabric-loader:0.17.0', url: base + '/maven/' }] })
@@ -89,7 +90,27 @@ exports.fakeMojang = async (from, { java = 'java' } = {}) => {
   add('/mr/project/oldmod/version', [])
   add('/mr/version_files', {})
   f.add = add
-  Object.assign(from, { manifest: base + '/m.json', java: base + '/all.json', Fabric: base + '/fabric/', modrinth: base + '/mr', packs: new RegExp('^' + base.replace(/\./g, '\\.') + '/cdn/'), assets: base + '/a/', allowed: new RegExp('^' + base.replace(/\./g, '\\.') + '/') })
+  const upload = (at, data) => { const a = add(at, data); add(at + '.sha1', a.sha1); return a }
+  const zip = (o) => Buffer.from(zipSync(Object.fromEntries(Object.entries(o).map(([k, v]) => [k, strToU8(typeof v === 'string' ? v : JSON.stringify(v))]))))
+  f.patched = 'patched game'
+  const tool = upload('/maven/t/tool/1/tool-1.jar', zip({ 'META-INF/MANIFEST.MF': 'Manifest-Version: 1.0\r\nMain-Class: some.very.long.name.that.wraps.over.the.li\r\n mit.Patcher\r\n' }))
+  f.installer = {
+    'install_profile.json': {
+      json: '/version.json', data: { BINPATCH: { client: '/data/client.lzma' }, PATCHED: { client: '[net.neoforged:neoforge:21.1.90:client]' }, PATCHED_SHA: { client: `'${sha1(f.patched)}'` }, EXTRA: { client: '[a:b:1:extra@txt]' } },
+      processors: [{ sides: ['server'], jar: 'nope:nope:1', classpath: [], args: [] }, { jar: 't:tool:1', classpath: ['t:tool:1'], args: ['--clean', '{MINECRAFT_JAR}', '--patch-out', '{PATCHED}', '--apply', '{BINPATCH}', '--side', '{SIDE}'], outputs: { '{PATCHED}': '{PATCHED_SHA}' } }],
+      libraries: [{ name: 't:tool:1', downloads: { artifact: { path: 't/tool/1/tool-1.jar', ...tool } } }],
+    },
+    'version.json': { mainClass: 'neo.Main', arguments: { game: ['--fml', '1'], jvm: ['-DlibraryDirectory=${library_directory}'] }, libraries: [{ name: 'net.neoforged:neoforge:21.1.90:client', downloads: { artifact: { path: 'net/neoforged/neoforge/21.1.90/neoforge-21.1.90-client.jar', url: '' } } }, { name: 'own:own:1', downloads: { artifact: { path: 'own/own/1/own-1.jar', url: '' } } }] },
+    'data/client.lzma': 'patches', 'maven/own/own/1/own-1.jar': 'own',
+  }
+  f.neo = () => upload('/neo/neoforge/21.1.90/neoforge-21.1.90-installer.jar', zip(f.installer))
+  f.neo()
+  add('/neo/neoforge/maven-metadata.xml', ['21.0.5', '21.1.9', '21.1.90', '21.1.91-beta', '21.10.1'].map((v) => `<version>${v}</version>`).join(''))
+  add('/forge/maven-metadata.xml', '<version>1.21.1-1.2.3-1.21.1</version>')
+  add('/promos.json', { promos: { '1.21.1-latest': '1.2.3' } })
+  const dep = upload('/maven/x/dep/1/dep-1.jar', 'dep')
+  upload('/forge/1.21.1-1.2.3-1.21.1/forge-1.21.1-1.2.3-1.21.1-installer.jar', zip({ 'universal.jar': 'forge itself', 'install_profile.json': { install: { path: 'f:forge:1', filePath: 'universal.jar' }, versionInfo: { mainClass: 'old.Launch', minecraftArguments: '--username ${auth_player_name} --tweakClass x', libraries: [{ name: 'f:forge:1' }, { name: 'x:dep:1', url: base + '/maven/', checksums: [dep.sha1, 'other'] }, { name: 'x:server:1', clientreq: false }] } } }))
+  Object.assign(from, { manifest: base + '/m.json', java: base + '/all.json', Fabric: base + '/fabric/', NeoForge: base + '/neo/', Forge: base + '/forge/', promos: base + '/promos.json', libraries: base + '/maven/', modrinth: base + '/mr', packs: new RegExp('^' + base.replace(/\./g, '\\.') + '/cdn/'), assets: base + '/a/', allowed: new RegExp('^' + base.replace(/\./g, '\\.') + '/') })
   f.keep = (root) => { for (const a of f.assets.slice(0, 30)) put(root, `assets/objects/${sha1(a).slice(0, 2)}/${sha1(a)}`, a); put(root, 'versions/1.21.1/1.21.1.jar', 'client '.repeat(5000)) }
   f.close = () => { server.close(); server.closeAllConnections(); Object.assign(from, before) }
   return f

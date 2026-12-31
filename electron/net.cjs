@@ -9,8 +9,12 @@ const from = {
   assets: 'https://resources.download.minecraft.net/',
   Fabric: 'https://meta.fabricmc.net/v2/versions/loader/',
   Quilt: 'https://meta.quiltmc.org/v3/versions/loader/',
+  Forge: 'https://maven.minecraftforge.net/net/minecraftforge/forge/',
+  promos: 'https://files.minecraftforge.net/net/minecraftforge/forge/promotions_slim.json',
+  NeoForge: 'https://maven.neoforged.net/releases/net/neoforged/',
+  libraries: 'https://libraries.minecraft.net/',
   modrinth: 'https://api.modrinth.com/v2',
-  allowed: /^https:\/\/((piston-meta|piston-data|launcher|launchermeta)\.mojang\.com|(libraries|resources\.download)\.minecraft\.net|(meta|maven)\.fabricmc\.net|(meta|maven)\.quiltmc\.org|(api|cdn)\.modrinth\.com)\//,
+  allowed: /^https:\/\/((piston-meta|piston-data|launcher|launchermeta)\.mojang\.com|(libraries|resources\.download)\.minecraft\.net|(meta|maven)\.fabricmc\.net|(meta|maven)\.quiltmc\.org|(maven|files)\.minecraftforge\.net|maven\.neoforged\.net|(api|cdn)\.modrinth\.com)\//,
   packs: /^https:\/\/(cdn\.modrinth\.com|github\.com|raw\.githubusercontent\.com|gitlab\.com)\//,
 }
 

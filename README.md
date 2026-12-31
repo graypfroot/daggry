@@ -2,7 +2,7 @@
 
 yet another minecraft launcher. the others work fine, i just got sick of looking at them. (norwegian for daybreak, since every other sunrise name was taken)
 
-not usable yet. the ui is mostly there, modrinth search works, importing modpacks and modlists works. login is written but minecraft has to approve the app before it'll let anyone in. launching is written too but nobody's played on it yet, because of the login thing. vanilla, fabric and quilt only, forge and neoforge are a pain and come later.
+not usable yet. the ui is mostly there, modrinth search works, importing modpacks and modlists works. login is written but minecraft has to approve the app before it'll let anyone in. launching is written too but nobody's played on it yet, because of the login thing. vanilla, fabric, quilt, forge and neoforge.
 
 login is microsoft only, and the account has to own java edition or it won't download the game. no cracked accounts, no offline accounts, don't open an issue about it.
 

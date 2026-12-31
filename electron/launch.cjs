@@ -18,7 +18,8 @@ function buildArgs(p, { store, dir, natives, account, memory, brand = '0' }) {
   }
   const sub = (a) => a.replace(/\$\{(\w+)\}/g, (all, k) => fill[k] ?? all)
   const jvm = p.info.arguments ? flat(p.info.arguments.jvm) : ['-Djava.library.path=${natives_directory}', '-cp', '${classpath}']
-  const game = p.info.arguments ? flat(p.info.arguments.game) : p.info.minecraftArguments.split(' ')
+  const old = p.profile?.minecraftArguments ?? p.info.minecraftArguments
+  const game = p.info.arguments ? flat(p.info.arguments.game) : old.split(' ')
   return [
     `-Xmx${memory}G`,
     ...[...jvm, ...flat(p.profile?.arguments?.jvm)].map(sub),

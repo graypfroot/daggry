@@ -3,6 +3,7 @@ const fsp = require('node:fs/promises')
 const os = require('node:os')
 const path = require('node:path')
 const { from, fail, get, getJson, digest, inside, put, good, many, fetchAll } = require('./net.cjs')
+const { forgeProfile, patchGame, alreadyDone, mavenPath } = require('./forge.cjs')
 
 const here = { os: { win32: 'windows', darwin: 'osx', linux: 'linux' }[process.platform], arch: process.arch === 'ia32' ? 'x86' : process.arch, release: os.release() }
 
@@ -35,16 +36,12 @@ async function checked(url, f, out, signal) {
   return JSON.parse(data)
 }
 
-const mavenPath = (name) => {
-  const [coords, ext = 'jar'] = name.split('@')
-  const [group, id, version, extra] = coords.split(':')
-  return `${group.replaceAll('.', '/')}/${id}/${version}/${id}-${version}${extra ? '-' + extra : ''}.${ext}`
-}
 const nameKey = (name) => { const [g, a, , c] = name.split(':'); return [g, a, c ?? ''].join(':') }
 
 async function loaderProfile(loader, version, wanted, store, signal) {
   if (loader === 'Vanilla') return null
-  if (loader !== 'Fabric' && loader !== 'Quilt') throw fail('loader')
+  if (loader === 'Forge' || loader === 'NeoForge') return forgeProfile(loader, version, wanted, store, signal)
+  if (loader !== 'Fabric' && loader !== 'Quilt') throw fail('noloader')
   const base = from[loader] + encodeURIComponent(version)
   let pick = wanted
   if (!pick) {
@@ -66,6 +63,7 @@ async function loaderProfile(loader, version, wanted, store, signal) {
     l.sha1 = String(await get(l.url + mavenPath(l.name) + '.sha1', signal)).trim().slice(0, 40)
   })
   profile.loaderVersion = pick
+  profile.libs = profile.libraries.map((l) => { const at = mavenPath(l.name); return { name: l.name, at, sha1: l.sha1, size: l.size, url: l.url + at } })
   await put(keep, JSON.stringify(profile))
   return profile
 }
@@ -104,10 +102,13 @@ async function plan(version, { store, loader = 'Vanilla', loaderVersion, signal 
 
   const libs = new Map()
   const natives = []
-  for (const l of profile?.libraries ?? []) {
-    const at = mavenPath(l.name)
-    libs.set(nameKey(l.name), want(`libraries/${at}`, { sha1: l.sha1, size: l.size, url: l.url + at }))
+  for (const l of profile?.libs ?? []) {
+    const at = `libraries/${l.at}`
+    inside(store, at)
+    libs.set(nameKey(l.name), l.url ? want(at, l) : at)
   }
+  const patch = profile?.patch && !await alreadyDone(profile.patch, store) ? profile.patch : null
+  for (const l of patch?.tools ?? []) if (l.url) want(`libraries/${l.at}`, l)
   for (const l of info.libraries) {
     if (!applies(l.rules)) continue
     const a = l.downloads?.artifact
@@ -127,10 +128,10 @@ async function plan(version, { store, loader = 'Vanilla', loaderVersion, signal 
 
   const java = await javaFiles(info.javaVersion?.component ?? 'jre-legacy', signal)
   for (const f of java.files) want(f.at, f, { also: f.also, exec: f.exec })
-  return { info, profile, index, java, natives, logArg: log?.argument, logFile, classpath: [...libs.values(), client], files: [...files.values()] }
+  return { info, profile, index, java, natives, patch, logArg: log?.argument, logFile, classpath: [...libs.values(), client], files: [...files.values()] }
 }
 
-async function install(version, { store, spots, progress, signal, ...how }) {
+async function install(version, { store, spots, progress, signal, patching = () => {}, run, ...how }) {
   const p = await plan(version, { store, signal, ...how })
   p.sum = await fetchAll(p.files, { root: store, spots, progress, signal })
   for (const l of p.java.links) {
@@ -140,7 +141,12 @@ async function install(version, { store, spots, progress, signal, ...how }) {
     await fsp.mkdir(path.dirname(at), { recursive: true })
     await fsp.symlink(l.target, at)
   }
+  if (p.patch) {
+    patching()
+    await patchGame(p.patch, { store, signal, progress, run, java: inside(store, p.java.exe.replace('javaw.exe', 'java.exe')) })
+  }
+  for (const f of p.classpath) if (!fs.existsSync(inside(store, f))) throw fail('patch')
   return p
 }
 
-module.exports = { install, plan, applies, mavenPath }
+module.exports = { install, plan, applies }

@@ -65,7 +65,7 @@ export const problems: Record<string, string> = {
   damaged: 'A download came through damaged',
   space: 'Not enough disk space',
   inuse: 'Some files are in use, close the game first',
-  loader: "Forge and NeoForge don't work yet",
+  patch: "Couldn't patch the game for this loader",
   noloader: "This loader doesn't support this version",
   nojava: "There's no Java for this computer",
   badpack: "Couldn't read this pack",
