@@ -31,7 +31,7 @@ small { font-size: 13px; color: #ffffffc4; }
 .signin h1 { font-size: 58px; font-weight: 300; letter-spacing: .02em; line-height: 1.37; }
 .signin p { min-height: 22px; text-shadow: 0 1px 8px #000a; }
 .main { height: 48px; padding: 0 26px; border-radius: 13px; font-size: 17px; font-weight: 750; background: var(--accent); transition: background .15s, transform .4s var(--spring); }
-.main:hover:not(:disabled) { background: #006abc; }
+.main:hover:not(:disabled) { background: color-mix(in srgb, var(--accent), #000 14%); }
 .main:active:not(:disabled) { transform: scale(.96); }
 .main:disabled { background: #ffffff24; }
 .note:empty { display: none; }
@@ -40,6 +40,10 @@ small { font-size: 13px; color: #ffffffc4; }
 
 .corner { position: absolute; top: 18px; right: 22px; z-index: 3; transition: opacity .3s; }
 .running .corner { opacity: 0; }
+.drag { position: absolute; z-index: 2; top: 0; left: 0; right: 0; height: 44px; -webkit-app-region: drag; }
+[data-desktop] button, [data-desktop] input, [data-desktop] dialog { -webkit-app-region: no-drag; }
+[data-desktop=win] .corner { top: 2px; right: 146px; }
+nav button:disabled { color: #ffffff9e; }
 .icon { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 10px; transition: background .15s; }
 .icon:hover { background: #ffffff24; }
 

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { loadArt, loaderOf, newest, releases, search, samples, type Hit, type Instance } from './data'
+import { desktop, errors, paint, steps, type Result } from './desktop'
 import { accepts, importFile } from './import'
 import { flushSync } from 'react-dom'
 import { startRail } from './rail'
@@ -50,26 +51,40 @@ function Window({ title, close, children, wide }: { title: string; close: () => 
 
 const Glyph = ({ d }: { d: string }) => <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><path d={d} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>
 
-function SignIn({ done }: { done: (name: string) => void }) {
-  const [step, setStep] = useState<'' | 'browser' | 'owns' | 'no'>('')
-  useEffect(() => {
-    if (step !== 'browser' && step !== 'owns') return
-    const timer = setTimeout(() => {
-      if (step === 'browser') setStep('owns')
-      else if (new URLSearchParams(location.search).get('owns') === 'no') setStep('no')
-      else done('Player')
-    }, 1500)
-    return () => clearTimeout(timer)
-  }, [step])
-  const waiting = step === 'browser' || step === 'owns'
+function SignIn({ done, first }: { done: (name: string) => void; first: Result }) {
+  const [step, setStep] = useState('')
+  const [result, setResult] = useState(first)
+  const button = useRef<HTMLButtonElement>(null)
+  useEffect(() => { button.current?.focus() }, [])
+  useEffect(() => desktop?.onStep(setStep), [])
+
+  const go = async (again: boolean) => {
+    setResult(null)
+    setStep(again ? 'xbox' : 'browser')
+    const r = await (desktop ? (again ? desktop.restore() : desktop.signIn()) : pretend(setStep))
+    setStep('')
+    if (r && 'name' in r) done(r.name)
+    else setResult(r)
+  }
+
+  const bad = result && 'error' in result ? result : null
   return (
     <section className="signin" aria-label="Sign in">
       <h1>Daggry</h1>
-      <button className="main" disabled={waiting} onClick={() => setStep('browser')}>Sign in with Microsoft</button>
-      <p role="status">{{ '': '', browser: 'Waiting for your browser', owns: 'Checking for Minecraft', no: "This account doesn't own Minecraft: Java Edition" }[step]}</p>
-      {waiting && <button className="add" onClick={() => setStep('')}>Cancel</button>}
+      <button ref={button} className="main" disabled={!!step} onClick={() => go(!!bad?.saved)}>{bad?.saved ? 'Try again' : 'Sign in with Microsoft'}</button>
+      <p role="status">{step ? steps[step] : bad ? errors[bad.error] ?? errors.odd : ''}</p>
+      {step && desktop && <button className="add" onClick={() => desktop?.cancel()}>Cancel</button>}
+      {!step && bad?.saved && <button className="add" onClick={() => go(false)}>Use another account</button>}
     </section>
   )
+}
+
+async function pretend(step: (s: string) => void): Promise<Result> {
+  if (!import.meta.env.DEV) return { error: 'odd' }
+  await new Promise((r) => setTimeout(r, 1500))
+  step('owns')
+  await new Promise((r) => setTimeout(r, 1500))
+  return new URLSearchParams(location.search).get('owns') === 'no' ? { error: 'notowned' } : { name: 'Player' }
 }
 
 function Find({ kind, into, close, add, load, note }: { kind: 'modpack' | 'mod'; into?: Instance; close: () => void; add: (i: Partial<Instance>, hit?: Hit) => void; load: (f: File) => void; note: string }) {
@@ -154,20 +169,25 @@ function Panel({ item, now, change, find }: { item: Item; now: Instance; change:
 const saved = (key: string, other: string) => { try { return localStorage.getItem(key) ?? other } catch { return other } }
 const save = (key: string, value: string) => { try { localStorage.setItem(key, value) } catch { return } }
 
+const nobody: Instance = { id: '', name: '', version: '', loader: 'Vanilla', mods: [], worlds: [], shots: [], memory: 4 }
+const fake = !desktop
+
 export function App() {
   const canvas = useRef<HTMLCanvasElement>(null)
   const stage = useRef<HTMLDivElement>(null)
   const menu = useRef<HTMLElement>(null)
   const sky = useRef<ReturnType<typeof startSky>>(null)
   const rail = useRef<ReturnType<typeof startRail>>(null)
-  const [list, setList] = useState(samples)
+  const [list, setList] = useState(fake ? samples : [])
   const [at, setAt] = useState(0)
   const [row, setRow] = useState(0)
   const [panel, setPanel] = useState<Item | null>(null)
   const [shown, setShown] = useState<Item>('Mods')
   const [finder, setFinder] = useState<Finder>(null)
   const [options, setOptions] = useState(false)
-  const [owner, setOwner] = useState(() => saved('owner', ''))
+  const [owner, setOwner] = useState(() => (fake && import.meta.env.DEV ? saved('owner', '') : ''))
+  const [first, setFirst] = useState<Result | undefined>(fake ? null : undefined)
+  const [loaded, setLoaded] = useState(fake)
   const [note, setNote] = useState('')
   const [run, setRun] = useState<{ step: string; n: number } | null>(null)
   const [mode, setMode] = useState(() => saved('sky', 'auto') as Mode)
@@ -176,15 +196,29 @@ export function App() {
 
   const locked = !owner
   const extra = at >= list.length
-  const now = list[Math.min(at, list.length - 1)]
+  const now = list[Math.min(at, list.length - 1)] ?? nobody
   const busy = !!run
 
   useEffect(() => {
     sky.current = startSky(canvas.current!)
     rail.current = startRail(stage.current!)
-    loadArt(samples).then((fresh) => setList((l) => l.map((i) => fresh.find((f) => f.id === i.id) ?? i))).catch(() => {})
+    if (fake) loadArt(samples).then((fresh) => setList((l) => l.map((i) => fresh.find((f) => f.id === i.id) ?? i))).catch(() => {})
     return () => { sky.current?.stop(); rail.current?.stop() }
   }, [])
+
+  useEffect(() => {
+    if (!desktop) return
+    desktop.accent().then(paint)
+    desktop.load().then((l) => { setList(l); setLoaded(true) })
+    desktop.restore().then((r) => { if (r && 'name' in r) setOwner(r.name); setFirst(r) }, () => setFirst(null))
+    return desktop.onAccent(paint)
+  }, [])
+
+  useEffect(() => {
+    if (!desktop || !loaded) return
+    const timer = setTimeout(() => desktop!.save(list).catch(() => setNote("Couldn't save")), 300)
+    return () => clearTimeout(timer)
+  }, [list, loaded])
 
   useEffect(() => {
     if (!booting) return
@@ -235,7 +269,7 @@ export function App() {
     if (extra) return setFinder({ kind: 'modpack' })
     const item = items[n]
     if (item === 'Play') {
-      if (now.progress === undefined) { setPanel(null); setRun({ step: 'Checking files', n: 0 }) }
+      if (fake && now.progress === undefined) { setPanel(null); setRun({ step: 'Checking files', n: 0 }) }
     } else if (panel === item) setPanel(null)
     else { setShown(item); setPanel(item) }
   }
@@ -273,7 +307,8 @@ export function App() {
     goTo(at + Math.sign(d))
   }
 
-  const signIn = (name: string) => { save('owner', name); setOwner(name) }
+  const signIn = (name: string) => { if (fake) save('owner', name); setOwner(name) }
+  const signOut = () => { desktop?.signOut(); setOptions(false); setPanel(null); setFirst(null); signIn('') }
 
   const load = async (file: File) => {
     if (locked) return
@@ -301,7 +336,7 @@ export function App() {
       if (!now.mods.some((m) => m.id === hit.project_id)) change({ mods: [{ id: hit.project_id, name: hit.title, icon: hit.icon_url, on: true }, ...now.mods] })
       return
     }
-    const fresh: Instance = { id: crypto.randomUUID(), name: '', version: '', loader: 'Vanilla', mods: [], worlds: [], shots: [], memory: 4, ...i, progress: 0 }
+    const fresh: Instance = { id: crypto.randomUUID(), name: '', version: '', loader: 'Vanilla', mods: [], worlds: [], shots: [], memory: 4, ...i, progress: fake ? 0 : undefined }
     setList((l) => [...l, fresh])
     setFinder(null)
     setNote('')
@@ -318,10 +353,11 @@ export function App() {
   )), [list, at, busy])
 
   return (
-    <main className={[booting && 'booting', locked && 'locked', run && 'running', panel && 'paneled'].filter(Boolean).join(' ')}>
+    <main data-desktop={fake ? undefined : navigator.platform.startsWith('Mac') ? 'mac' : 'win'} className={[booting && 'booting', locked && 'locked', run && 'running', panel && 'paneled'].filter(Boolean).join(' ')}>
       <canvas ref={canvas} className="sky" aria-hidden="true" />
+      {!fake && <div className="drag" />}
       <p className="boot" aria-hidden="true">Daggry</p>
-      {locked && !booting && <SignIn done={signIn} />}
+      {locked && !booting && first !== undefined && <SignIn done={signIn} first={first} />}
       <div ref={stage} className="stage" inert={locked} onWheel={onWheelRow}>
         <div className="corner" inert={busy}>
           <button className="icon" aria-label="Options" onClick={() => setOptions(true)}><Glyph d="M3 6h8M15 6h2M3 14h2M9 14h8M13 4v4M7 12v4" /></button>
@@ -340,7 +376,7 @@ export function App() {
             <i className="glide" aria-hidden="true" />
             {extra ? <button className="on" onClick={() => setFinder({ kind: 'modpack' })}>Create</button>
               : items.map((name, n) => (
-                <button key={name} data-row={n} className={n === row ? 'on' : ''} aria-expanded={n ? panel === name : undefined} disabled={n === 0 && now.progress !== undefined} onFocus={() => setRow(n)} onClick={() => clickRow(n)}>
+                <button key={name} data-row={n} className={n === row ? 'on' : ''} aria-expanded={n ? panel === name : undefined} disabled={n === 0 && (!fake || now.progress !== undefined)} onFocus={() => setRow(n)} onClick={() => clickRow(n)}>
                   {n === 0 && now.progress !== undefined ? `Installing ${Math.round(now.progress * 100)}%` : name}
                 </button>))}
           </nav>
@@ -363,7 +399,7 @@ export function App() {
         <Window title="Options" close={() => setOptions(false)}>
           <div className="fields">
             <label>Sky<select value={mode} onChange={(e) => setMode(e.target.value as Mode)}><option value="auto">Time of day</option><option value="dawn">Dawn</option><option value="day">Day</option><option value="dusk">Dusk</option><option value="night">Night</option></select></label>
-            <div className="line">{owner}<button className="add" onClick={() => { setOptions(false); setPanel(null); signIn('') }}>Sign out</button></div>
+            <div className="line">{owner}<button className="add" onClick={signOut}>Sign out</button></div>
             <div className="line">Animations<Switch label="Animations" on={motion} toggle={() => setMotion(!motion)} /></div>
           </div>
         </Window>

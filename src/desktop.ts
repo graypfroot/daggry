@@ -1,0 +1,56 @@
+import type { Instance } from './data'
+
+export type Result = { name: string } | { error: string; saved?: boolean } | null
+
+declare global {
+  interface Window {
+    daggry?: {
+      signIn(): Promise<Result>
+      restore(): Promise<Result>
+      cancel(): Promise<void>
+      signOut(): Promise<void>
+      load(): Promise<Instance[]>
+      save(list: Instance[]): Promise<void>
+      accent(): Promise<string>
+      onStep(fn: (step: string) => void): () => void
+      onAccent(fn: (color: string) => void): () => void
+    }
+  }
+}
+
+export const desktop = window.daggry
+
+export const steps: Record<string, string> = {
+  browser: 'Waiting for your browser',
+  xbox: 'Signing in to Xbox',
+  minecraft: 'Signing in to Minecraft',
+  owns: 'Checking for Minecraft',
+}
+
+export const errors: Record<string, string> = {
+  notowned: "This account doesn't own Minecraft: Java Edition",
+  unapproved: "Minecraft hasn't approved Daggry yet",
+  noname: 'This account needs a Minecraft username first',
+  noxbox: "This account doesn't have an Xbox profile",
+  child: 'An adult has to add this account to a Microsoft family',
+  adult: 'This account needs an age check on xbox.com',
+  country: "Xbox isn't available in this account's country",
+  banned: 'This account is banned from Xbox',
+  offline: "Couldn't connect",
+  busy: "Microsoft isn't answering right now",
+  slow: 'Sign-in timed out',
+  cancelled: '',
+  odd: "Sign-in didn't work",
+}
+
+const light = (c: number[]) => {
+  const [r, g, b] = c.map((v) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4))
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b
+}
+
+export function paint(color: string) {
+  if (!/^[0-9a-f]{6}/i.test(color)) return
+  let c = [0, 2, 4].map((i) => parseInt(color.slice(i, i + 2), 16))
+  while (1.05 / (light(c) + 0.05) < 4.5) c = c.map((v) => v * 0.95)
+  document.documentElement.style.setProperty('--accent', `rgb(${c.map(Math.round).join(' ')})`)
+}
