@@ -21,6 +21,14 @@ function places({ home, appData, platform = process.platform }) {
   }
 }
 
+function prismIcon(dir, game, key) {
+  if (!key || key === 'default') return
+  const icons = path.join(dir, '..', '..', 'icons')
+  let own
+  try { own = fs.readdirSync(icons).find((f) => f === key || path.parse(f).name === key) } catch {}
+  return [own && path.join(icons, own), path.join(game, 'icon.png')].find((f) => f && exists(f))
+}
+
 function readPrism(dir) {
   const pack = json(path.join(dir, 'mmc-pack.json'))
   const version = pack?.components?.find((c) => c.uid === 'net.minecraft')?.version
@@ -29,7 +37,8 @@ function readPrism(dir) {
   let cfg = ''
   try { cfg = fs.readFileSync(path.join(dir, 'instance.cfg'), 'utf8') } catch {}
   const mod = pack.components.find((c) => /^(net\.fabricmc\.fabric-loader|org\.quiltmc\.quilt-loader|net\.minecraftforge|net\.neoforged)$/.test(c.uid))
-  return { from: 'Prism', name: /^name=(.*)$/m.exec(cfg)?.[1]?.trim() || path.basename(dir), version, loader: loaderOf(mod?.uid === 'net.minecraftforge' ? 'forge' : mod?.uid), loaderVersion: mod?.version, dir: game }
+  const value = (k) => new RegExp(`^${k}=(.*)$`, 'm').exec(cfg)?.[1].trim()
+  return { from: 'Prism', name: value('name') || path.basename(dir), icon: prismIcon(dir, game, value('iconKey')), version, loader: loaderOf(mod?.uid === 'net.minecraftforge' ? 'forge' : mod?.uid), loaderVersion: mod?.version, dir: game }
 }
 
 function readCurse(dir) {

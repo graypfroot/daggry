@@ -103,11 +103,14 @@ const gameDir = (id) => {
   if (!/^[0-9a-f-]{36}$/.test(id)) throw new Error('bad id')
   return path.join(inData('instances'), id)
 }
+const smallFile = (file) => {
+  try { return fs.statSync(file).size < 5_000_000 ? fs.readFileSync(file) : undefined } catch {}
+}
 const offer = (list) => list.map((f) => {
   const key = crypto.randomUUID()
   found.set(key, f)
-  const { dir, ...rest } = f
-  return { key, ...rest }
+  const { dir, icon, ...rest } = f
+  return { key, ...rest, icon: icon && smallFile(icon) }
 })
 
 const nameOf = (e) => ({ ENOSPC: 'space', EACCES: 'inuse', EPERM: 'inuse', EBUSY: 'inuse' })[e.code] ?? e.code ?? 'odd'

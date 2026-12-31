@@ -38,6 +38,7 @@ exports.fakePC = () => {
   put(prism, 'instances/cob/instance.cfg', '[General]\nname=Cobble Pals\n')
   put(prism, 'instances/cob/mmc-pack.json', { components: [{ uid: 'net.minecraft', version: '1.21.1' }, { uid: 'net.neoforged', version: '21.1.90' }] })
   put(prism, 'instances/cob/minecraft/saves/Kanto/level.dat', 'k')
+  put(prism, 'icons/my pick.png', png)
   put(prism, 'instances/broken/mmc-pack.json', '{nope')
   put(home, 'curseforge/minecraft/Instances/Pack/minecraftinstance.json', { name: 'Curse Pack', gameVersion: '1.20.1', baseModLoader: { name: 'forge-47.2.0', forgeVersion: '47.2.0' } })
   put(home, 'curseforge/minecraft/Instances/Pack/mods/jei.jar', 'jei')

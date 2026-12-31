@@ -1,8 +1,9 @@
 import type { Instance, Loader } from './data'
+import type { Picture } from './picture'
 
 export type Result = { name: string } | { error: string; saved?: boolean } | null
 
-export type Found = { key: string; from: string; name: string; version: string; loader: Loader; loaderVersion?: string }
+export type Found = { key: string; from: string; name: string; version: string; loader: Loader; loaderVersion?: string; icon?: Uint8Array<ArrayBuffer>; own?: Picture }
 export type Progress = { id: string; what: string; n: number }
 export type Update = { state: 'idle' | 'checking' | 'current' | 'available' | 'downloading' | 'ready' | 'failed'; version?: string; n?: number }
 type Failed = { error: string }

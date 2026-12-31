@@ -31,6 +31,22 @@ run('finds every launcher', (pc) => {
   assert.equal(lookIn(path.join(pc.prism, 'instances', 'cob')).length, 1)
 })
 
+run('prism icons, but not the stock one', (pc) => {
+  const dir = path.join(pc.prism, 'instances', 'cob')
+  const iconFor = (key) => {
+    fs.writeFileSync(path.join(dir, 'instance.cfg'), `[General]\niconKey=${key}\nname=x\n`)
+    const { icon } = lookIn(dir)[0]
+    return icon && path.relative(pc.prism, icon).replaceAll('\\', '/')
+  }
+  assert.equal(iconFor('my pick'), 'icons/my pick.png')
+  assert.equal(iconFor('creeper'), undefined)
+  fs.writeFileSync(path.join(dir, 'minecraft', 'icon.png'), 'stock')
+  assert.equal(iconFor('creeper'), 'instances/cob/minecraft/icon.png')
+  assert.equal(iconFor('default'), undefined)
+  assert.equal(iconFor(''), undefined)
+  assert.equal(iconFor('../accounts.json'), 'instances/cob/minecraft/icon.png')
+})
+
 run('copies without logins or junk and leaves the original alone', async (pc, _m, out) => {
   const before = tree(pc.mc)
   const seen = []

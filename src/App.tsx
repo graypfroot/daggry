@@ -89,19 +89,21 @@ async function pretend(step: (s: string) => void): Promise<Result> {
   return new URLSearchParams(location.search).get('owns') === 'no' ? { error: 'notowned' } : { name: 'Player' }
 }
 
+const withIcons = (l: Found[]) => Promise.all(l.map(async ({ icon, ...f }) => ({ ...f, own: icon && await readPicture(new Blob([icon])).catch(() => undefined) })))
+
 function ThisPC({ take }: { take: (f: Found) => void }) {
   const [list, setList] = useState<Found[] | null>(null)
-  useEffect(() => { desktop?.find().then(setList, () => setList([])) }, [])
+  useEffect(() => { desktop?.find().then(withIcons).then(setList, () => setList([])) }, [])
   return (
     <>
       {list?.length === 0 && <p className="none">Nothing found</p>}
       <ul className="hits">{list?.map((f, n) => (
         <li key={f.key} style={{ '--n': Math.min(n, 12) } as CSSProperties}>
-          <span className="art"><Art name={f.name} /></span>
+          <span className="art"><Art name={f.name} src={f.own?.src} /></span>
           <span className="what"><b>{f.name}</b><small>{f.from}, {f.loader === 'Vanilla' ? f.version : `${f.loader} ${f.version}`}</small></span>
           <button className="add" aria-label={`Copy ${f.name}`} onClick={() => take(f)}>Copy</button>
         </li>))}</ul>
-      <button className="add folder" onClick={() => desktop?.findIn().then((l) => l && setList(l))}>Choose folder</button>
+      <button className="add folder" onClick={() => desktop?.findIn().then((l) => l && withIcons(l).then(setList))}>Choose folder</button>
     </>
   )
 }
@@ -413,7 +415,7 @@ export function App() {
   }
 
   const take = async (f: Found) => {
-    const fresh: Instance = { id: crypto.randomUUID(), name: f.name, version: f.version, loader: f.loader, loaderVersion: f.loaderVersion, mods: [], worlds: [], shots: [], memory: 4 }
+    const fresh: Instance = { id: crypto.randomUUID(), name: f.name, version: f.version, loader: f.loader, loaderVersion: f.loaderVersion, own: f.own, mods: [], worlds: [], shots: [], memory: 4 }
     show(fresh)
     start(fresh.id, 'Copying')
     const r = await desktop!.bring(fresh.id, f.key)

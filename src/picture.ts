@@ -28,7 +28,7 @@ function colorOf(img: ImageBitmap) {
   return (r << 16) | (g << 8) | b
 }
 
-export async function readPicture(file: File): Promise<Picture> {
+export async function readPicture(file: Blob): Promise<Picture> {
   const img = await createImageBitmap(file)
   try {
     return { src: draw(img, size).c.toDataURL('image/webp', 0.9), color: colorOf(img) }
