@@ -1,0 +1,22 @@
+module.exports = {
+  appId: 'io.github.graypfroot.daggry',
+  productName: 'Daggry',
+  copyright: 'graypfroot',
+  electronFuses: {
+    runAsNode: false,
+    enableNodeOptionsEnvironmentVariable: false,
+    enableNodeCliInspectArguments: false,
+    enableEmbeddedAsarIntegrityValidation: true,
+    onlyLoadAppFromAsar: true,
+  },
+  directories: { output: 'release', buildResources: 'build' },
+  files: ['dist/**', 'electron/**', 'package.json', 'LICENSE'],
+  publish: [{ provider: 'github', owner: 'graypfroot', repo: 'daggry', releaseType: 'release' }],
+  win: { target: ['nsis'], icon: 'build/icon.png' },
+  nsis: { oneClick: true, artifactName: 'Daggry-Setup.${ext}', perMachine: false, deleteAppDataOnUninstall: false },
+  mac: { target: [{ target: 'dmg', arch: ['universal'] }], icon: 'build/icon.png', category: 'public.app-category.games', identity: '-', hardenedRuntime: false },
+  dmg: { artifactName: 'Daggry-mac.${ext}' },
+  linux: { target: ['AppImage', 'deb'], icon: 'build/icon.png', category: 'Game', synopsis: 'Launcher for Minecraft: Java Edition', maintainer: 'graypfroot <daggry@hourofjoy.wiki>' },
+  appImage: { artifactName: 'Daggry-linux.${ext}' },
+  deb: { artifactName: 'Daggry-ubuntu.${ext}' },
+}

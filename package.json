@@ -13,6 +13,7 @@
     "typecheck": "tsc --noEmit",
     "test": "node --test tests/*.test.cjs",
     "app": "npm run build && electron .",
+    "dist": "npm run build && electron-builder --publish never --config electron-builder.config.cjs",
     "app:dev": "electron . --dev"
   },
   "devDependencies": {
@@ -21,12 +22,19 @@
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
     "electron": "^45.8.3",
+    "electron-builder": "^26.18.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "typescript": "^7.0.2",
     "vite": "^8.4.2"
   },
   "dependencies": {
+    "electron-updater": "^6.8.11",
     "fflate": "^0.8.4"
+  },
+  "overrides": {
+    "electron-updater": {
+      "semver": "^7.8.6"
+    }
   }
 }

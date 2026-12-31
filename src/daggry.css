@@ -110,6 +110,11 @@ nav .halt { position: absolute; z-index: 1; top: 0; left: 238px; width: 42px; pa
 .add:active:not(:disabled) { transform: scale(.95); }
 .add:disabled { background: none; color: #ffffffb0; }
 
+.update { position: absolute; z-index: 4; top: 5px; right: 200px; height: 32px; }
+[data-desktop=mac] .update { right: 74px; top: 20px; }
+.line small { display: block; min-height: 18px; }
+.legal { margin-top: 10px; font-size: 13px; color: #ffffffc4; }
+
 .choose { display: flex; justify-content: flex-end; gap: 10px; margin-top: 22px; }
 .add.bad { background: #b3283a; }
 .add.bad:hover:not(:disabled) { background: #99202f; }

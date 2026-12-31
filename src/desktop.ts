@@ -4,6 +4,7 @@ export type Result = { name: string } | { error: string; saved?: boolean } | nul
 
 export type Found = { key: string; from: string; name: string; version: string; loader: Loader; loaderVersion?: string }
 export type Progress = { id: string; what: string; n: number }
+export type Update = { state: 'idle' | 'checking' | 'current' | 'available' | 'downloading' | 'ready' | 'failed'; version?: string; n?: number }
 type Failed = { error: string }
 export type Spec = { version: string; loader: Loader; loaderVersion?: string; memory?: number; pack?: string; mods?: string[] }
 export type Brought = { mods: { file: string; sha1: string }[]; worlds: string[]; shots: string[] }
@@ -30,6 +31,10 @@ declare global {
       mod(id: string, file: string, on: boolean): Promise<string>
       remove(id: string): Promise<{ error?: string }>
       removeMod(id: string, file: string): Promise<{ error?: string }>
+      checkUpdate(): Promise<void>
+      updateState(): Promise<Update & { now: string }>
+      update(): Promise<void>
+      onUpdate(fn: (u: Update) => void): () => void
       onProgress(fn: (p: Progress) => void): () => void
       onStep(fn: (step: string) => void): () => void
       onAccent(fn: (color: string) => void): () => void

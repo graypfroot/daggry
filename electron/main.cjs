@@ -7,6 +7,7 @@ const auth = require('./auth.cjs')
 const { copyIn, describe, findAll, lookIn, places } = require('./find.cjs')
 const { install } = require('./install.cjs')
 const { launch } = require('./launch.cjs')
+const { makeUpdates } = require('./updates.cjs')
 const { addMods, getPack, unpack } = require('./mods.cjs')
 
 protocol.registerSchemesAsPrivileged([{ scheme: 'shot', privileges: { standard: true, secure: true } }])
@@ -290,6 +291,8 @@ const accent = () => {
 }
 handle('accent', accent)
 
+const startUpdates = makeUpdates({ app, handle, shell, send: (s) => win?.webContents.send('update', s) })
+
 function openWindow() {
   win = new BrowserWindow({
     width: 1280, height: 800, minWidth: 800, minHeight: 600, show: false, backgroundColor: '#000000', title: 'Daggry',
@@ -322,6 +325,7 @@ else {
       try { return net.fetch(pathToFileURL(shotFile(req.url)).href) } catch { return new Response('', { status: 404 }) }
     })
     openWindow()
+    startUpdates()
     if (process.platform !== 'linux') systemPreferences.on('accent-color-changed', () => win?.webContents.send('accent', accent()))
     app.on('activate', () => win ?? openWindow())
   })

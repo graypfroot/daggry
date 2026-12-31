@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { loadArt, loaderOf, nameMods, newest, releases, search, samples, type Hit, type Instance, type Mod } from './data'
-import { desktop, errors, paint, problems, steps, type Brought, type Found, type Progress, type Result, type Spec } from './desktop'
+import { desktop, errors, paint, problems, steps, type Brought, type Found, type Progress, type Result, type Spec, type Update } from './desktop'
 import { accepts, importFile } from './import'
 import { flushSync } from 'react-dom'
 import { startRail } from './rail'
@@ -214,6 +214,8 @@ export function App() {
   const [shown, setShown] = useState<Item>('Mods')
   const [finder, setFinder] = useState<Finder>(null)
   const [options, setOptions] = useState(false)
+  const [update, setUpdate] = useState<Update>({ state: 'idle' })
+  const [version, setVersion] = useState('')
   const [dropping, setDropping] = useState(false)
   const [owner, setOwner] = useState(() => (fake && import.meta.env.DEV ? saved('owner', '') : ''))
   const [first, setFirst] = useState<Result | undefined>(fake ? null : undefined)
@@ -245,7 +247,8 @@ export function App() {
     desktop.accent().then(paint)
     desktop.load().then((l) => { setList(l); setLoaded(true) })
     desktop.restore().then((r) => { if (r && 'name' in r) setOwner(r.name); setFirst(r) }, () => setFirst(null))
-    const off = [desktop.onAccent(paint), desktop.onProgress((p) => { setWork((w) => (w[p.id] ? { ...w, [p.id]: p } : w)); setRun((r) => (r && p.what === 'Checking files' && r.step !== 'Running' ? { step: p.n < 1 ? p.what : 'Starting', n: p.n } : r)) }),
+    desktop.updateState().then((u) => { setUpdate(u); setVersion(u.now) })
+    const off = [desktop.onUpdate(setUpdate), desktop.onAccent(paint), desktop.onProgress((p) => { setWork((w) => (w[p.id] ? { ...w, [p.id]: p } : w)); setRun((r) => (r && p.what === 'Checking files' && r.step !== 'Running' ? { step: p.n < 1 ? p.what : 'Starting', n: p.n } : r)) }),
       desktop.onClosed((c) => { setRun(null); seen(c.id, c); if (c.bad) patch(c.id, { problem: 'The game crashed' }) })]
     return () => off.forEach((f) => f())
   }, [])
@@ -485,6 +488,7 @@ export function App() {
     <main data-desktop={fake ? undefined : navigator.platform.startsWith('Mac') ? 'mac' : 'win'} className={[booting && 'booting', locked && 'locked', run && 'running', panel && 'paneled'].filter(Boolean).join(' ')}>
       <canvas ref={canvas} className="sky" aria-hidden="true" />
       {!fake && <div className="drag" />}
+      {!booting && !run && !Object.keys(work).length && (update.state === 'ready' || update.state === 'available') && <button className="add update" onClick={() => desktop?.update()}>{update.state === 'ready' ? `Restart for ${update.version}` : `Get ${update.version}`}</button>}
       <p className="boot" aria-hidden="true">Daggry</p>
       {locked && !booting && first !== undefined && <SignIn done={signIn} first={first} />}
       <div ref={stage} className="stage" inert={locked} onWheel={onWheelRow}>
@@ -538,6 +542,8 @@ export function App() {
             <label>Sky<select value={mode} onChange={(e) => setMode(e.target.value as Mode)}><option value="auto">Time of day</option><option value="dawn">Dawn</option><option value="day">Day</option><option value="dusk">Dusk</option><option value="night">Night</option></select></label>
             <div className="line">{owner}<button className="add" onClick={signOut}>Sign out</button></div>
             <div className="line">Animations<Switch label="Animations" on={motion} toggle={() => setMotion(!motion)} /></div>
+            {desktop && <div className="line"><span>Daggry {version}<small role="status">{{ idle: '', checking: 'Checking', current: 'Up to date', failed: "Couldn't check", available: `${update.version} is out`, downloading: `Downloading ${update.version} ${Math.round((update.n ?? 0) * 100)}%`, ready: `${update.version} is ready` }[update.state]}</small></span><button className="add" disabled={['checking', 'downloading', 'ready'].includes(update.state)} onClick={() => desktop?.checkUpdate()}>Check for updates</button></div>}
+            <p className="legal">Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft.</p>
           </div>
         </Window>
       )}

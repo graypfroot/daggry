@@ -1,0 +1,66 @@
+name: release
+
+# only when i press the button, nothing goes out until minecraft says yes
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+
+env:
+  VERSION: 0.1.${{ github.run_number }}
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - { os: windows-latest, target: --win }
+          - { os: ubuntu-latest, target: --linux }
+          - { os: macos-latest, target: --mac }
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm version "$VERSION" --no-git-tag-version --allow-same-version
+      - run: npm run build
+      - run: npx electron-builder ${{ matrix.target }} --publish never --config electron-builder.config.cjs
+      - uses: actions/upload-artifact@v5
+        with:
+          name: ${{ runner.os }}
+          if-no-files-found: error
+          path: |
+            release/Daggry-*
+            release/latest*.yml
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          path: out
+          merge-multiple: true
+      - run: cd out && sha256sum * > ../SHA256SUMS.txt && mv ../SHA256SUMS.txt . && cat SHA256SUMS.txt
+      - uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: out/*
+      - run: gh release create "v$VERSION" out/* --target "$GITHUB_SHA" --title "v$VERSION" --notes ""
