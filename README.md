@@ -2,7 +2,7 @@
 
 yet another minecraft launcher. the others work fine, i just got sick of looking at them. (norwegian for daybreak, since every other sunrise name was taken)
 
-not usable yet. the ui is mostly there, modrinth search works, importing modpacks and modlists works. login is written but minecraft has to approve the app before it'll let anyone in. launching doesn't exist yet.
+not usable yet. the ui is mostly there, modrinth search works, importing modpacks and modlists works. login is written but minecraft has to approve the app before it'll let anyone in. launching is written too but nobody's played on it yet, because of the login thing. vanilla, fabric and quilt only, forge and neoforge are a pain and come later.
 
 login is microsoft only, and the account has to own java edition or it won't download the game. no cracked accounts, no offline accounts, don't open an issue about it.
 
@@ -15,7 +15,7 @@ npm install
 npm run dev
 ```
 
-that's just the ui in a browser with a fake login. `npm run app` is the actual app.
+that's just the ui in a browser with a fake login. `npm run app` is the actual app, `npm test` runs the tests.
 
 mods and packs come from [modrinth](https://modrinth.com). curseforge wants an api key, so that's a later problem.
 

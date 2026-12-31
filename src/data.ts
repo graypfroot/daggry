@@ -16,6 +16,8 @@ export type Instance = {
   progress?: number
   loaderVersion?: string
   ready?: boolean
+  pack?: string
+  wants?: string[]
   problem?: string
 }
 export type Hit = { project_id: string; title: string; author: string; icon_url: string; color: number | null; versions: string[]; categories: string[]; display_categories: string[] }

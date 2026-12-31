@@ -6,6 +6,8 @@ const { pathToFileURL } = require('node:url')
 const auth = require('./auth.cjs')
 const { copyIn, describe, findAll, lookIn, places } = require('./find.cjs')
 const { install } = require('./install.cjs')
+const { launch } = require('./launch.cjs')
+const { addMods, getPack, unpack } = require('./mods.cjs')
 
 protocol.registerSchemesAsPrivileged([{ scheme: 'shot', privileges: { standard: true, secure: true } }])
 
@@ -107,6 +109,8 @@ const offer = (list) => list.map((f) => {
   return { key, ...rest }
 })
 
+const nameOf = (e) => ({ ENOSPC: 'space', EACCES: 'inuse', EPERM: 'inuse', EBUSY: 'inuse' })[e.code] ?? e.code ?? 'odd'
+
 function job(id, what, work) {
   gameDir(id)
   const stop = new AbortController()
@@ -122,11 +126,11 @@ function job(id, what, work) {
     try {
       if (!account) return { error: 'locked' }
       stop.signal.throwIfAborted()
-      return await work(progress, stop.signal)
+      return await work(progress, stop.signal, (next) => { what = next; last = 0; progress(0, 1) })
     } catch (e) {
       if (stop.signal.aborted) return { error: 'stopped' }
       if (!e.code) console.error(e)
-      return { error: { ENOSPC: 'space', EACCES: 'inuse', EPERM: 'inuse', EBUSY: 'inuse' }[e.code] ?? e.code ?? 'odd' }
+      return { error: nameOf(e) }
     } finally {
       if (jobs.get(id) === stop) jobs.delete(id)
     }
@@ -150,10 +154,91 @@ handle('bring', (id, key) => {
     return describe(to)
   })
 })
-handle('install', (id, version) => job(id, 'Installing', (progress, signal) => {
+const loaders = ['Vanilla', 'Fabric', 'Quilt', 'Forge', 'NeoForge']
+function howTo(spec) {
+  if (typeof spec?.version !== 'string' || !loaders.includes(spec.loader)) throw new Error('bad spec')
   const p = places(where())
-  return install(String(version), { store: inData('game'), spots: [p.official, p.prism, path.join(p.modrinth, 'meta'), path.join(p.curse, 'Install')], signal, progress: (s) => progress(s.done, s.total) })
-}))
+  return { store: inData('game'), loader: spec.loader, loaderVersion: spec.loaderVersion || undefined, spots: [p.official, p.prism, path.join(p.modrinth, 'meta'), path.join(p.curse, 'Install')] }
+}
+const fresh = async () => {
+  if (account.until > Date.now() + 30 * 60 * 1000) return
+  try {
+    const next = await auth.comeBack(account.refresh, { renewed: (t) => { account.refresh = t; keep(t) } })
+    if (account) account = next
+  } catch (e) {
+    if (['notowned', 'expired'].includes(e.code)) { account = null; forget() }
+    throw e
+  }
+}
+
+handle('setup', (id, spec, bytes) => {
+  const how = howTo(spec)
+  const dir = gameDir(id)
+  if (bytes && !(bytes instanceof Uint8Array)) throw new Error('bad pack')
+  return job(id, 'Installing', async (progress, signal, say) => {
+    fs.mkdirSync(dir, { recursive: true })
+    const saved = dir + '.pack'
+    if (bytes) fs.writeFileSync(saved, bytes)
+    let got = {}
+    let skipped = 0
+    say('Adding mods')
+    const show = (s) => progress(s.done, s.total)
+    if (spec.pack && !fs.existsSync(saved)) fs.writeFileSync(saved, await getPack(spec.pack, { signal, progress: show }))
+    if (fs.existsSync(saved)) {
+      got = await unpack(fs.readFileSync(saved), { dir, progress: show, signal }).catch((e) => {
+        if (e.code === 'badpack') fs.rmSync(saved, { force: true })
+        throw e
+      })
+      for (const k of Object.keys(got)) if (got[k]) how[k] = got[k]
+    }
+    if (spec.mods?.length) skipped = (await addMods(spec.mods, { dir, version: how.version ?? spec.version, loader: how.loader, progress: show, signal })).skipped
+    const kept = { version: how.version ?? spec.version, loader: how.loader, loaderVersion: how.loaderVersion, skipped, ...(await describe(dir)) }
+    say('Installing')
+    try {
+      const p = await install(kept.version, { ...how, signal, progress: show })
+      kept.loaderVersion = p.profile?.loaderVersion ?? kept.loaderVersion
+    } catch (e) {
+      if (signal.aborted) throw e
+      return { ...kept, error: nameOf(e) }
+    }
+    fs.rmSync(saved, { force: true })
+    return kept
+  })
+})
+handle('addmods', (id, spec, ids) => {
+  const { loader } = howTo(spec)
+  return job(id, 'Adding mods', async (progress, signal) => {
+    const dir = gameDir(id)
+    const r = await addMods(ids, { dir, version: spec.version, loader, signal, progress: (s) => progress(s.done, s.total) })
+    return { ...r, ...(await describe(dir)) }
+  })
+})
+
+let game = null
+handle('play', (id, spec) => {
+  const how = howTo(spec)
+  const memory = Math.min(64, Math.max(1, Math.round(Number(spec.memory) || 4)))
+  return job(id, 'Checking files', async (progress, signal) => {
+    if (game) return { error: 'running' }
+    await fresh()
+    const p = await install(spec.version, { ...how, signal, progress: (s) => progress(s.done, s.total) })
+    signal.throwIfAborted()
+    if (!account) return { error: 'locked' }
+    const dir = gameDir(id)
+    const mine = await launch(p, { store: how.store, dir, natives: path.join(inData('natives'), spec.version), account, memory, brand: app.getVersion() })
+    game = mine
+    mine.once('exit', (code) => {
+      game = null
+      describe(dir).then((d) => win?.webContents.send('closed', { id, bad: !!code && !mine.asked, ...d }))
+    })
+    return {}
+  })
+})
+handle('quit', () => {
+  if (!game) return
+  game.asked = true
+  game.kill()
+})
 handle('stop', (id) => jobs.get(id)?.abort())
 handle('mod', (id, file, on) => {
   if (path.basename(file) !== file || !/\.jar(\.disabled)?$/i.test(file)) throw new Error('bad mod')

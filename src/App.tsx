@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { loadArt, loaderOf, nameMods, newest, releases, search, samples, type Hit, type Instance } from './data'
-import { desktop, errors, paint, problems, steps, type Found, type Progress, type Result } from './desktop'
+import { desktop, errors, paint, problems, steps, type Brought, type Found, type Progress, type Result, type Spec } from './desktop'
 import { accepts, importFile } from './import'
 import { flushSync } from 'react-dom'
 import { startRail } from './rail'
@@ -182,7 +182,7 @@ function Panel({ item, now, change, find }: { item: Item; now: Instance; change:
       <div className="fields">
         <label>Name<input value={now.name} maxLength={60} onChange={(e) => change({ name: e.target.value })} /></label>
         <label>Memory<span className="range"><input type="range" min={2} max={16} value={now.memory} aria-valuetext={`${now.memory} GB`} onChange={(e) => change({ memory: +e.target.value })} /><output>{now.memory} GB</output></span></label>
-        <label>Java<select defaultValue="Automatic"><option>Automatic</option><option>25</option><option>21</option><option>17</option><option>8</option></select></label>
+        {!desktop && <label>Java<select defaultValue="Automatic"><option>Automatic</option><option>25</option><option>21</option><option>17</option><option>8</option></select></label>}
       </div>
     </>
   )
@@ -237,7 +237,8 @@ export function App() {
     desktop.accent().then(paint)
     desktop.load().then((l) => { setList(l); setLoaded(true) })
     desktop.restore().then((r) => { if (r && 'name' in r) setOwner(r.name); setFirst(r) }, () => setFirst(null))
-    const off = [desktop.onAccent(paint), desktop.onProgress((p) => setWork((w) => (w[p.id] ? { ...w, [p.id]: p } : w)))]
+    const off = [desktop.onAccent(paint), desktop.onProgress((p) => { setWork((w) => (w[p.id] ? { ...w, [p.id]: p } : w)); setRun((r) => (r && p.what === 'Checking files' && r.step !== 'Running' ? { step: p.n < 1 ? p.what : 'Starting', n: p.n } : r)) }),
+      desktop.onClosed((c) => { setRun(null); seen(c.id, c); if (c.bad) patch(c.id, { problem: 'The game crashed' }) })]
     return () => off.forEach((f) => f())
   }, [])
 
@@ -268,7 +269,7 @@ export function App() {
   }, [motion])
 
   useEffect(() => {
-    if (!run || run.step === 'Running') return
+    if (!fake || !run || run.step === 'Running') return
     const timer = setTimeout(() => {
       const n = Math.min(1, run.n + 0.008 + Math.random() * 0.02)
       setRun({ n, step: n < 0.55 ? 'Checking files' : n < 1 ? 'Starting' : 'Running' })
@@ -296,12 +297,46 @@ export function App() {
     if (error && error !== 'stopped' && error !== 'locked') patch(id, { problem: problems[error] ?? problems.odd })
   }
 
-  const install = async (i: Instance) => {
+  const spec = (i: Instance): Spec => ({ version: i.version, loader: i.loader, loaderVersion: i.loaderVersion, memory: i.memory, pack: i.pack, mods: i.wants })
+  const seen = async (id: string, r: Brought) => patch(id, {
+    worlds: r.worlds.map((name) => ({ name, mode: '' })),
+    shots: r.shots.map((s) => `shot://${id}/${encodeURIComponent(s)}`),
+    mods: await nameMods(r.mods),
+  })
+
+  const install = async (i: Instance, bytes?: Uint8Array) => {
     start(i.id, 'Installing')
-    const r = await desktop!.install(i.id, i.version)
-    if ('error' in r) return finish(i.id, r.error)
-    patch(i.id, { ready: true })
+    const r = await desktop!.setup(i.id, spec(i), bytes)
+    if (!('mods' in r)) return finish(i.id, r.error)
+    await seen(i.id, r)
+    patch(i.id, { version: r.version, loader: r.loader, loaderVersion: r.loaderVersion, ...(r.error ? {} : { ready: true, pack: undefined, wants: undefined }), ...(r.skipped ? { problem: `${r.skipped} mods don't support ${r.version}` } : {}) })
+    finish(i.id, r.error)
+  }
+
+  const addMods = async (i: Instance, ids: string[]) => {
+    start(i.id, 'Adding mods')
+    const r = await desktop!.addMods(i.id, spec(i), ids)
     finish(i.id)
+    if (!('mods' in r)) return setNote(r.error === 'stopped' ? '' : problems[r.error] ?? problems.odd)
+    await seen(i.id, r)
+    setNote(r.skipped ? `${r.skipped} not available for ${i.version}` : 'Added')
+  }
+
+  const play = async (i: Instance) => {
+    patch(i.id, { problem: undefined })
+    setPanel(null)
+    setRun({ step: 'Checking files', n: 0 })
+    const r = await desktop!.play(i.id, spec(i))
+    if (!r.error) return setRun({ step: 'Running', n: 1 })
+    setRun(null)
+    if (r.error === 'locked' || r.error === 'notowned' || r.error === 'expired') { setFirst({ error: r.error }); setOwner('') }
+    else finish(i.id, r.error)
+  }
+
+  const halt = () => {
+    if (!desktop) return setRun(null)
+    if (run?.step === 'Running') desktop.quit()
+    else desktop.stop(now.id)
   }
 
   const take = async (f: Found) => {
@@ -316,7 +351,7 @@ export function App() {
       if (r.error !== 'stopped') setFinder({ kind: 'modpack' })
       return
     }
-    patch(fresh.id, { worlds: r.worlds.map((name) => ({ name, mode: '' })), shots: r.shots.map((s) => `shot://${fresh.id}/${encodeURIComponent(s)}`), mods: await nameMods(r.mods) })
+    await seen(fresh.id, r)
     await install(fresh)
   }
 
@@ -327,7 +362,7 @@ export function App() {
     if (extra) return setFinder({ kind: 'modpack' })
     const item = items[n]
     if (item === 'Play') {
-      if (!fake) { if (!now.ready && !job) install(now) }
+      if (!fake) { if (!job) now.ready ? play(now) : install(now) }
       else if (now.progress === undefined) { setPanel(null); setRun({ step: 'Checking files', n: 0 }) }
     } else if (panel === item) setPanel(null)
     else { setShown(item); setPanel(item) }
@@ -336,7 +371,7 @@ export function App() {
   const keys = useRef((_: KeyboardEvent) => {})
   keys.current = (e) => {
     if (locked || booting || finder || options || e.altKey || e.ctrlKey || e.metaKey) return
-    if (e.key === 'Escape') { if (run) setRun(null); else setPanel(null); return }
+    if (e.key === 'Escape') { if (run) halt(); else setPanel(null); return }
     const el = e.target as HTMLElement
     if (run || el.closest('.panel') || el.matches('input, select')) return
     if (e.key === 'Enter' && el === document.body) return clickRow(row)
@@ -378,26 +413,31 @@ export function App() {
       if (finder?.kind === 'mod') {
         const had = new Set(now.mods.map((m) => m.id))
         const fresh = instance.mods.filter((m) => !had.has(m.id))
+        if (desktop) return void addMods(now, fresh.filter((m) => m.icon !== undefined || !m.id.includes('/')).map((m) => m.id))
         change({ mods: [...fresh, ...now.mods] })
         setNote(`${fresh.length} added` + (missing ? `, ${missing} not found` : ''))
         return
       }
-      add(instance)
+      const pack = /\.(mrpack|zip)$/i.test(file.name)
+      add(desktop && !pack ? { ...instance, wants: instance.mods.map((m) => m.id) } : instance, undefined, desktop && pack ? new Uint8Array(await file.arrayBuffer()) : undefined)
       if (missing) { setShown('Mods'); setPanel('Mods'); setNote(`${missing} not found`) }
     } catch {
       setNote(`Couldn't import ${file.name}`)
     }
   }
 
-  const add = (i: Partial<Instance>, hit?: Hit) => {
+  const add = (i: Partial<Instance>, hit?: Hit, bytes?: Uint8Array) => {
     if (locked) return
     if (finder?.kind === 'mod' && hit) {
+      if (desktop) return void addMods(now, [hit.project_id])
       if (!now.mods.some((m) => m.id === hit.project_id)) change({ mods: [{ id: hit.project_id, name: hit.title, icon: hit.icon_url, on: true }, ...now.mods] })
       return
     }
     const fresh: Instance = { id: crypto.randomUUID(), name: '', version: '', loader: 'Vanilla', mods: [], worlds: [], shots: [], memory: 4, ...i, progress: fake ? 0 : undefined }
+    if (desktop && hit) fresh.pack = hit.project_id
+    if (desktop) fresh.mods = []
     show(fresh)
-    if (desktop) install(fresh)
+    if (desktop) install(fresh, bytes)
   }
 
   const show = (fresh: Instance) => {
@@ -442,7 +482,7 @@ export function App() {
             {!extra && work[now.id] && <button className="icon halt" aria-label="Stop" onClick={() => desktop?.stop(now.id)}><Glyph d="M5 5l10 10M15 5L5 15" /></button>}
             {extra ? <button className="on" onClick={() => setFinder({ kind: 'modpack' })}>Create</button>
               : items.map((name, n) => (
-                <button key={name} data-row={n} className={n === row ? 'on' : ''} aria-expanded={n ? panel === name : undefined} disabled={n === 0 && (!!job || (!fake && now.ready))} onFocus={() => setRow(n)} onClick={() => clickRow(n)}>
+                <button key={name} data-row={n} className={n === row ? 'on' : ''} aria-expanded={n ? panel === name : undefined} disabled={n === 0 && !!job} onFocus={() => setRow(n)} onClick={() => clickRow(n)}>
                   {n === 0 && job ? `${job.what} ${Math.round(job.n * 100)}%` : n === 0 && !fake && !now.ready ? 'Install' : name}
                 </button>))}
           </nav>
@@ -456,7 +496,7 @@ export function App() {
           <h2>{now.name}</h2>
           <div className="bar" role="progressbar" aria-label={run?.step ?? 'Launch'} aria-valuenow={Math.round((run?.n ?? 0) * 100)}><i style={{ transform: `scaleX(${run?.n ?? 0})` }} /></div>
           <p role="status">{run?.step ?? ''}</p>
-          <button className="add" onClick={() => setRun(null)}>{run?.step === 'Running' ? 'Stop' : 'Cancel'}</button>
+          <button className="add" onClick={halt}>{run?.step === 'Running' ? 'Stop' : 'Cancel'}</button>
         </section>
       </div>
 

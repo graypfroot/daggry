@@ -5,6 +5,7 @@ export type Result = { name: string } | { error: string; saved?: boolean } | nul
 export type Found = { key: string; from: string; name: string; version: string; loader: Loader; loaderVersion?: string }
 export type Progress = { id: string; what: string; n: number }
 type Failed = { error: string }
+export type Spec = { version: string; loader: Loader; loaderVersion?: string; memory?: number; pack?: string; mods?: string[] }
 export type Brought = { mods: { file: string; sha1: string }[]; worlds: string[]; shots: string[] }
 
 declare global {
@@ -20,7 +21,11 @@ declare global {
       find(): Promise<Found[]>
       findIn(): Promise<Found[] | null>
       bring(id: string, key: string): Promise<Brought | Failed>
-      install(id: string, version: string): Promise<{ total: number; reused: number; downloaded: number } | Failed>
+      setup(id: string, spec: Spec, bytes?: Uint8Array): Promise<(Brought & Spec & { skipped: number; error?: string }) | Failed>
+      addMods(id: string, spec: Spec, ids: string[]): Promise<(Brought & { skipped: number }) | Failed>
+      play(id: string, spec: Spec): Promise<{ error?: string }>
+      quit(): Promise<void>
+      onClosed(fn: (c: Brought & { id: string; bad: boolean }) => void): () => void
       stop(id: string): Promise<void>
       mod(id: string, file: string, on: boolean): Promise<string>
       onProgress(fn: (p: Progress) => void): () => void
@@ -60,6 +65,15 @@ export const problems: Record<string, string> = {
   damaged: 'A download came through damaged',
   space: 'Not enough disk space',
   inuse: 'Some files are in use, close the game first',
+  loader: "Forge and NeoForge don't work yet",
+  noloader: "This loader doesn't support this version",
+  nojava: "There's no Java for this computer",
+  badpack: "Couldn't read this pack",
+  missing: "Couldn't find this on Modrinth",
+  running: 'A game is already running',
+  notowned: "This account doesn't own Minecraft: Java Edition",
+  expired: 'Sign in again',
+  busy: "Microsoft isn't answering right now",
   noversion: "Mojang doesn't have this version",
   odd: "That didn't work",
 }

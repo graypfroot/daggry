@@ -48,27 +48,48 @@ exports.fakePC = () => {
   return { home, appData, mc, prism, remove: () => fs.rmSync(home, { recursive: true, force: true }) }
 }
 
-exports.fakeMojang = async (from) => {
+exports.fakeMojang = async (from, { java = 'java' } = {}) => {
   const before = { ...from }
   const f = { files: {}, hits: [], slow: 0 }
   const server = http.createServer((req, res) => {
     f.hits.push(req.url)
-    const data = f.files[req.url]
+    const data = f.files[req.url.split('?')[0]]
     setTimeout(() => { res.writeHead(data ? 200 : 404); res.end(data) }, f.slow)
   })
   await new Promise((r) => server.listen(0, '127.0.0.1', r))
   const base = `http://127.0.0.1:${server.address().port}`
-  const add = (at, data) => { const b = Buffer.from(typeof data === 'string' ? data : JSON.stringify(data)); f.files[at] = b; return { url: base + at, sha1: sha1(b), size: b.length } }
+  const add = (at, data) => { const b = Buffer.from(typeof data === 'string' || Buffer.isBuffer(data) ? data : JSON.stringify(data)); f.files[at] = b; return { url: base + at, sha1: sha1(b), size: b.length } }
   f.assets = Array.from({ length: 40 }, (_, n) => `asset ${n} `.repeat(200))
   const objects = Object.fromEntries(f.assets.map((a, n) => { const h = sha1(a); add(`/a/${h.slice(0, 2)}/${h}`, a); return [`f${n}`, { hash: h, size: a.length }] }))
   const lib = (name, extra = {}) => ({ name, downloads: { artifact: { path: `${name}.jar`, ...add(`/lib/${name}.jar`, `lib ${name}`) } }, ...extra })
   f.info = {
-    id: '1.21.1', assetIndex: { id: '17', ...add('/index.json', { objects }) }, downloads: { client: add('/client.jar', 'client '.repeat(5000)) },
+    id: '1.21.1', type: 'release', mainClass: 'net.minecraft.client.main.Main', javaVersion: { component: 'java-runtime-delta' },
+    logging: { client: { argument: '-Dlog4j.configurationFile=${path}', file: { id: 'log.xml', ...add('/log.xml', '<x/>') } } },
+    arguments: { jvm: ['-Djava.library.path=${natives_directory}', '-cp', '${classpath}', { rules: [{ action: 'allow', os: { name: 'nope' } }], value: '-Dnope' }], game: ['--username', '${auth_player_name}', '--gameDir', '${game_directory}', '--accessToken', '${auth_access_token}', { rules: [{ action: 'allow', features: { is_demo_user: true } }], value: '--demo' }] },
+    assetIndex: { id: '17', ...add('/index.json', { objects }) }, downloads: { client: add('/client.jar', 'client '.repeat(5000)) },
     libraries: [lib('all'), lib('win', { rules: [{ action: 'allow', os: { name: 'windows' } }] }), lib('mac', { rules: [{ action: 'allow', os: { name: 'osx' } }] }), lib('notwin', { rules: [{ action: 'allow' }, { action: 'disallow', os: { name: 'windows' } }] })],
   }
   f.publish = () => { const v = add('/v.json', f.info); f.files['/m.json'] = Buffer.from(JSON.stringify({ versions: [{ id: '1.21.1', url: v.url, sha1: v.sha1 }] })) }
   f.publish()
-  Object.assign(from, { manifest: base + '/m.json', assets: base + '/a/', allowed: new RegExp('^' + base.replace(/\./g, '\\.') + '/') })
+  const exe = { win32: 'bin/javaw.exe', darwin: 'jre.bundle/Contents/Home/bin/java' }[process.platform] ?? 'bin/java'
+  const list = [{ manifest: add('/java.json', { files: { bin: { type: 'directory' }, [exe]: { type: 'file', executable: true, downloads: { raw: add('/javaw', java) } } } }) }]
+  add('/all.json', Object.fromEntries(['windows-x64', 'windows-arm64', 'linux', 'mac-os', 'mac-os-arm64'].map((k) => [k, { 'java-runtime-delta': list }])))
+  add('/fabric/1.21.1', [{ loader: { version: '0.18.0-beta', stable: false } }, { loader: { version: '0.17.0', stable: true } }])
+  add('/fabric/1.21.1/0.17.0/profile/json', { mainClass: 'net.fabricmc.Knot', arguments: { game: [], jvm: ['-DFabricMcEmu= net.minecraft.client.main.Main '] }, libraries: [{ name: 'net.fabricmc:fabric-loader:0.17.0', url: base + '/maven/' }] })
+  const jar = add('/maven/net/fabricmc/fabric-loader/0.17.0/fabric-loader-0.17.0.jar', 'fabric')
+  add('/maven/net/fabricmc/fabric-loader/0.17.0/fabric-loader-0.17.0.jar.sha1', jar.sha1)
+  const mod = (id, needs = []) => {
+    const data = Buffer.from(`mod ${id}`)
+    const v = { project_id: id, version_type: 'release', dependencies: needs.map((n) => ({ project_id: n, dependency_type: 'required' })), files: [{ primary: true, filename: `${id}.jar`, size: data.length, url: add(`/cdn/${id}.jar`, data).url, hashes: { sha512: crypto.createHash('sha512').update(data).digest('hex'), sha1: sha1(data) } }] }
+    add(`/mr/project/${id}/version`, [{ ...v, version_type: 'beta', files: [] }, v])
+    return v
+  }
+  mod('needsapi', ['fabricapi'])
+  f.api = mod('fabricapi')
+  add('/mr/project/oldmod/version', [])
+  add('/mr/version_files', {})
+  f.add = add
+  Object.assign(from, { manifest: base + '/m.json', java: base + '/all.json', Fabric: base + '/fabric/', modrinth: base + '/mr', packs: new RegExp('^' + base.replace(/\./g, '\\.') + '/cdn/'), assets: base + '/a/', allowed: new RegExp('^' + base.replace(/\./g, '\\.') + '/') })
   f.keep = (root) => { for (const a of f.assets.slice(0, 30)) put(root, `assets/objects/${sha1(a).slice(0, 2)}/${sha1(a)}`, a); put(root, 'versions/1.21.1/1.21.1.jar', 'client '.repeat(5000)) }
   f.close = () => { server.close(); server.closeAllConnections(); Object.assign(from, before) }
   return f

@@ -1,133 +1,146 @@
-const crypto = require('node:crypto')
 const fs = require('node:fs')
 const fsp = require('node:fs/promises')
+const os = require('node:os')
 const path = require('node:path')
-const { hashOf } = require('./find.cjs')
+const { from, fail, get, getJson, digest, inside, put, good, many, fetchAll } = require('./net.cjs')
 
-const from = {
-  manifest: 'https://piston-meta.mojang.com/mc/game/version_manifest_v2.json',
-  assets: 'https://resources.download.minecraft.net/',
-  allowed: /^https:\/\/((piston-meta|piston-data|launcher|launchermeta)\.mojang\.com|(libraries|resources\.download)\.minecraft\.net)\//,
+const here = { os: { win32: 'windows', darwin: 'osx', linux: 'linux' }[process.platform], arch: process.arch === 'ia32' ? 'x86' : process.arch, release: os.release() }
+
+const older = (a, b) => {
+  const [x, y] = [a, b].map((v) => v.split('.').map(Number))
+  for (let i = 0; i < 3; i++) if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) < (y[i] ?? 0)
+  return false
 }
 
-const fail = (code) => Object.assign(new Error(code), { code })
-const nap = (ms) => new Promise((r) => setTimeout(r, ms))
-
-async function get(url, signal) {
-  if (!from.allowed.test(url)) throw fail('odd')
-  for (let tries = 0; ; tries++) {
-    try {
-      const limit = AbortSignal.timeout(60000)
-      const res = await fetch(url, { redirect: 'error', signal: signal ? AbortSignal.any([signal, limit]) : limit })
-      if (!res.ok) throw new Error(String(res.status))
-      return Buffer.from(await res.arrayBuffer())
-    } catch {
-      signal?.throwIfAborted()
-      if (tries === 3) throw fail('offline')
-      await nap(400 * 2 ** tries)
-    }
-  }
-}
-
-const sha1 = (buf) => crypto.createHash('sha1').update(buf).digest('hex')
-const good = async (file, f) => {
-  try { return (await fsp.stat(file)).size === f.size && (await hashOf(file)) === f.sha1 } catch { return false }
-}
-
-function inside(root, rel) {
-  const out = path.resolve(root, rel)
-  if (!out.startsWith(path.resolve(root) + path.sep)) throw fail('odd')
-  return out
-}
-
-const osName = { win32: 'windows', darwin: 'osx', linux: 'linux' }[process.platform]
 function applies(rules) {
   if (!rules) return true
   let yes = false
   for (const r of rules) {
     if (r.features) continue
-    if (r.os?.name && r.os.name !== osName) continue
-    if (r.os?.arch && r.os.arch !== (process.arch === 'ia32' ? 'x86' : process.arch)) continue
+    if (r.os?.name && r.os.name !== here.os) continue
+    if (r.os?.arch && r.os.arch !== here.arch) continue
+    if (r.os?.version && !new RegExp(r.os.version).test(here.release)) continue
+    if (r.os?.versionRange?.min && older(here.release, r.os.versionRange.min)) continue
+    if (r.os?.versionRange?.max && !older(here.release, r.os.versionRange.max)) continue
     yes = r.action === 'allow'
   }
   return yes
 }
 
-async function put(out, data) {
-  const temp = `${out}.${crypto.randomUUID()}.part`
-  await fsp.mkdir(path.dirname(out), { recursive: true })
-  await fsp.writeFile(temp, data)
-  await fsp.rename(temp, out)
-}
-
-async function checked(url, want, out, signal) {
-  if (want && await good(out, { ...want, size: want.size ?? (await fsp.stat(out).catch(() => ({}))).size })) return fsp.readFile(out)
+async function checked(url, f, out, signal) {
+  if (await good(out, f)) return JSON.parse(await fsp.readFile(out))
   const data = await get(url, signal)
-  if (want && sha1(data) !== want.sha1) throw fail('damaged')
+  if (digest(data) !== f.sha1) throw fail('damaged')
   await put(out, data)
-  return data
+  return JSON.parse(data)
 }
 
-async function install(version, { store, spots = [], progress = () => {}, signal }) {
-  const list = JSON.parse(await get(from.manifest, signal))
-  const entry = list.versions.find((v) => v.id === version)
+const mavenPath = (name) => {
+  const [coords, ext = 'jar'] = name.split('@')
+  const [group, id, version, extra] = coords.split(':')
+  return `${group.replaceAll('.', '/')}/${id}/${version}/${id}-${version}${extra ? '-' + extra : ''}.${ext}`
+}
+const nameKey = (name) => { const [g, a, , c] = name.split(':'); return [g, a, c ?? ''].join(':') }
+
+async function loaderProfile(loader, version, wanted, store, signal) {
+  if (loader === 'Vanilla') return null
+  if (loader !== 'Fabric' && loader !== 'Quilt') throw fail('loader')
+  const base = from[loader] + encodeURIComponent(version)
+  let pick = wanted
+  if (!pick) {
+    const all = await getJson(base, signal).catch((e) => { throw e.code === 'missing' ? fail('noloader') : e })
+    pick = (all.find((l) => l.loader.stable ?? !l.loader.version.includes('-')) ?? all[0])?.loader.version
+    if (!pick) throw fail('noloader')
+  }
+  if (!/^[\w.+-]+$/.test(pick)) throw fail('odd')
+  const keep = inside(store, `loaders/${loader}-${version}-${pick}.json`)
+  let profile
+  try {
+    profile = await getJson(`${base}/${pick}/profile/json`, signal)
+  } catch (e) {
+    if (e.code === 'missing') throw fail('noloader')
+    if (e.code !== 'offline' || !fs.existsSync(keep)) throw e
+    return JSON.parse(await fsp.readFile(keep))
+  }
+  await many(profile.libraries.filter((l) => !l.sha1), 6, async (l) => {
+    l.sha1 = String(await get(l.url + mavenPath(l.name) + '.sha1', signal)).trim().slice(0, 40)
+  })
+  profile.loaderVersion = pick
+  await put(keep, JSON.stringify(profile))
+  return profile
+}
+
+const platforms = { 'win32-x64': ['windows-x64'], 'win32-arm64': ['windows-arm64', 'windows-x64'], 'win32-ia32': ['windows-x86'], 'darwin-x64': ['mac-os'], 'darwin-arm64': ['mac-os-arm64', 'mac-os'], 'linux-x64': ['linux'], 'linux-ia32': ['linux-i386'] }
+const javaExe = { win32: 'bin/javaw.exe', darwin: 'jre.bundle/Contents/Home/bin/java' }[process.platform] ?? 'bin/java'
+
+async function javaFiles(name, signal) {
+  const all = await getJson(from.java, signal)
+  const key = (platforms[`${process.platform}-${process.arch}`] ?? []).find((k) => all[k]?.[name]?.length)
+  if (!key) throw fail('nojava')
+  const m = all[key][name][0].manifest
+  const data = await get(m.url, signal)
+  if (digest(data) !== m.sha1) throw fail('damaged')
+  const files = []
+  const links = []
+  for (const [at, f] of Object.entries(JSON.parse(data).files)) {
+    if (f.type === 'file') files.push({ at: `java/${name}/${at}`, also: [`runtime/${name}/${key}/${name}/${at}`], ...f.downloads.raw, exec: f.executable })
+    if (f.type === 'link') links.push({ at: `java/${name}/${at}`, target: f.target })
+  }
+  return { files, links, exe: `java/${name}/${javaExe}` }
+}
+
+async function plan(version, { store, loader = 'Vanilla', loaderVersion, signal }) {
+  const entry = (await getJson(from.manifest, signal)).versions.find((v) => v.id === version)
   if (!entry) throw fail('noversion')
-  const info = JSON.parse(await checked(entry.url, { sha1: entry.sha1 }, inside(store, `versions/${version}/${version}.json`), signal))
+  const info = await checked(entry.url, { sha1: entry.sha1 }, inside(store, `versions/${version}/${version}.json`), signal)
+  const profile = await loaderProfile(loader, version, loaderVersion, store, signal)
 
   const files = new Map()
-  const want = (at, d, url, also = []) => {
-    if (!/^[0-9a-f]{40}$/.test(d.sha1) || !(d.size >= 0)) throw fail('odd')
-    files.set(at, { at, sha1: d.sha1, size: d.size, url, also })
+  const want = (at, d, more = {}) => {
+    if (!/^[0-9a-f]{40}$/.test(d.sha1) || (d.size !== undefined && !(d.size >= 0))) throw fail('odd')
+    files.set(at, { at, sha1: d.sha1, size: d.size, url: d.url, ...more })
+    return at
   }
-  const jar = info.downloads.client
-  want(`versions/${version}/${version}.jar`, jar, jar.url, [`libraries/com/mojang/minecraft/${version}/minecraft-${version}-client.jar`])
-  for (const lib of info.libraries) {
-    if (!applies(lib.rules)) continue
-    const native = lib.natives?.[osName]?.replace('${arch}', process.arch === 'ia32' ? '32' : '64')
-    for (const d of [lib.downloads?.artifact, native && lib.downloads?.classifiers?.[native]]) if (d?.path && d.url) want(`libraries/${d.path}`, d, d.url)
+
+  const libs = new Map()
+  const natives = []
+  for (const l of profile?.libraries ?? []) {
+    const at = mavenPath(l.name)
+    libs.set(nameKey(l.name), want(`libraries/${at}`, { sha1: l.sha1, size: l.size, url: l.url + at }))
   }
-  const index = JSON.parse(await checked(info.assetIndex.url, info.assetIndex, inside(store, `assets/indexes/${info.assetIndex.id}.json`), signal))
+  for (const l of info.libraries) {
+    if (!applies(l.rules)) continue
+    const a = l.downloads?.artifact
+    if (a?.url && !libs.has(nameKey(l.name))) libs.set(nameKey(l.name), want(`libraries/${a.path}`, a))
+    const n = l.downloads?.classifiers?.[l.natives?.[here.os]?.replace('${arch}', here.arch === 'x86' ? '32' : '64')]
+    if (n?.url) natives.push(want(`libraries/${n.path}`, n))
+  }
+  const client = want(`versions/${version}/${version}.jar`, info.downloads.client, { also: [`libraries/com/mojang/minecraft/${version}/minecraft-${version}-client.jar`] })
+
+  const index = await checked(info.assetIndex.url, info.assetIndex, inside(store, `assets/indexes/${info.assetIndex.id}.json`), signal)
   for (const o of Object.values(index.objects)) {
     const at = `${String(o.hash).slice(0, 2)}/${o.hash}`
-    want(`assets/objects/${at}`, { sha1: o.hash, size: o.size }, from.assets + at)
+    want(`assets/objects/${at}`, { sha1: o.hash, size: o.size, url: from.assets + at })
   }
+  const log = info.logging?.client
+  const logFile = log && want(`assets/log_configs/${log.file.id}`, log.file)
 
-  const all = [...files.values()]
-  const total = all.reduce((n, f) => n + f.size, 0)
-  const sum = { done: 0, total, reused: 0, downloaded: 0 }
-  const one = async (f) => {
-    const out = inside(store, f.at)
-    let how = 'had'
-    if (!await good(out, f)) {
-      how = ''
-      for (const s of spots) for (const at of [f.at, ...f.also]) {
-        const old = path.join(s, at)
-        if (how || !await good(old, f)) continue
-        await put(out, await fsp.readFile(old))
-        how = await good(out, f) ? 'reused' : ''
-      }
-      if (!how) {
-        const data = await get(f.url, signal)
-        if (data.length !== f.size || sha1(data) !== f.sha1) throw fail('damaged')
-        await put(out, data)
-        how = 'downloaded'
-      }
-    }
-    if (how in sum) sum[how] += f.size
-    sum.done += f.size
-    progress({ ...sum })
-  }
-
-  const queue = all.values()
-  let bad
-  await Promise.all(Array.from({ length: 12 }, async () => {
-    for (const f of queue) {
-      if (bad) return
-      try { signal?.throwIfAborted(); await one(f) } catch (e) { bad ??= e }
-    }
-  }))
-  if (bad) throw bad
-  return sum
+  const java = await javaFiles(info.javaVersion?.component ?? 'jre-legacy', signal)
+  for (const f of java.files) want(f.at, f, { also: f.also, exec: f.exec })
+  return { info, profile, index, java, natives, logArg: log?.argument, logFile, classpath: [...libs.values(), client], files: [...files.values()] }
 }
 
-module.exports = { install, from }
+async function install(version, { store, spots, progress, signal, ...how }) {
+  const p = await plan(version, { store, signal, ...how })
+  p.sum = await fetchAll(p.files, { root: store, spots, progress, signal })
+  for (const l of p.java.links) {
+    const at = inside(store, l.at)
+    inside(store, path.join(path.dirname(l.at), l.target))
+    await fsp.rm(at, { force: true })
+    await fsp.mkdir(path.dirname(at), { recursive: true })
+    await fsp.symlink(l.target, at)
+  }
+  return p
+}
+
+module.exports = { install, plan, applies, mavenPath }

@@ -3,7 +3,12 @@ const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
 const { findAll, lookIn, copyIn, describe } = require('../electron/find.cjs')
-const { install, from } = require('../electron/install.cjs')
+const { zipSync, strToU8 } = require('fflate')
+const crypto = require('node:crypto')
+const { install } = require('../electron/install.cjs')
+const { from } = require('../electron/net.cjs')
+const { addMods, unpack, getPack } = require('../electron/mods.cjs')
+const { buildArgs } = require('../electron/launch.cjs')
 const { fakePC, fakeMojang, put } = require('./fake-pc.cjs')
 
 const run = (name, fn) => test(name, async () => {
@@ -46,16 +51,16 @@ run('stopping a copy leaves nothing behind', async (pc, _m, out) => {
 run('uses files that are already here', async (pc, mojang, store) => {
   mojang.keep(pc.mc)
   const seen = []
-  const s = await install('1.21.1', { store, spots: [pc.mc], progress: (p) => seen.push(p.done) })
+  const { sum: s } = await install('1.21.1', { store, spots: [pc.mc], progress: (p) => seen.push(p.done) })
   assert.ok(s.reused > s.downloaded && s.downloaded > 0)
   assert.equal(s.done, s.total)
   assert.ok(!mojang.hits.includes('/client.jar'))
   assert.equal(mojang.hits.filter((h) => h.startsWith('/a/')).length, 10)
   if (process.platform === 'win32') assert.deepEqual(tree(path.join(store, 'libraries')), ['all.jar', 'win.jar'])
   mojang.hits.length = 0
-  const again = await install('1.21.1', { store, spots: [] })
+  const { sum: again } = await install('1.21.1', { store, spots: [] })
   assert.equal(again.downloaded + again.reused, 0)
-  assert.deepEqual(mojang.hits, ['/m.json'])
+  assert.deepEqual(mojang.hits, ['/m.json', '/all.json', '/java.json'])
 })
 
 run('damaged local files get downloaded instead', async (pc, mojang, store) => {
@@ -81,6 +86,53 @@ run('bad downloads and bad lists are refused', async (_pc, mojang, store) => {
   mojang.publish()
   fs.rmSync(store, { recursive: true, force: true })
   await assert.rejects(install('1.21.1', { store }), { code: 'odd' })
+})
+
+run('fabric, java and the command line', async (_pc, _m, store) => {
+  const p = await install('1.21.1', { store, loader: 'Fabric' })
+  assert.equal(p.profile.loaderVersion, '0.17.0')
+  const args = buildArgs(p, { store, dir: '/games/my world', natives: '/n', memory: 6, account: { name: 'Steve', id: 'abc', token: 'tok' } })
+  assert.equal(args[0], '-Xmx6G')
+  assert.ok(args.includes('-DFabricMcEmu= net.minecraft.client.main.Main '))
+  assert.ok(args.some((a) => a.startsWith('-Dlog4j.configurationFile=') && a.endsWith('log.xml')))
+  const cp = args[args.indexOf('-cp') + 1].split(path.delimiter)
+  assert.match(cp[0], /fabric-loader-0\.17\.0\.jar$/)
+  assert.match(cp.at(-1), /1\.21\.1\.jar$/)
+  for (const f of cp) assert.ok(fs.existsSync(f), f)
+  assert.deepEqual(args.slice(args.indexOf('net.fabricmc.Knot')), ['net.fabricmc.Knot', '--username', 'Steve', '--gameDir', '/games/my world', '--accessToken', 'tok'])
+  assert.ok(!args.some((a) => a.includes('${')))
+  await assert.rejects(install('1.21.1', { store, loader: 'Forge' }), { code: 'loader' })
+  await assert.rejects(install('1.21.1', { store, loader: 'Fabric', loaderVersion: '../../x' }), { code: 'odd' })
+  await assert.rejects(install('1.21.1', { store, loader: 'Fabric', loaderVersion: '9.9' }), { code: 'noloader' })
+})
+
+run('mods bring what they need', async (_pc, mojang, dir) => {
+  const how = { dir, version: '1.21.1', loader: 'Fabric' }
+  assert.equal((await addMods(['needsapi', 'oldmod'], how)).skipped, 1)
+  assert.deepEqual(tree(dir), ['mods/fabricapi.jar', 'mods/needsapi.jar'])
+  mojang.files['/cdn/fabricapi.jar'] = Buffer.from('evil evil')
+  fs.rmSync(path.join(dir, 'mods'), { recursive: true })
+  await assert.rejects(addMods(['fabricapi'], how), { code: 'damaged' })
+  await assert.rejects(addMods(['../x'], how), { code: 'odd' })
+  await assert.rejects(addMods(['fabricapi'], { ...how, loader: 'Vanilla' }))
+})
+
+run('modpacks', async (_pc, mojang, dir) => {
+  const f = mojang.api.files[0]
+  const pack = (files, more = {}) => zipSync({ 'modrinth.index.json': strToU8(JSON.stringify({ files, dependencies: { minecraft: '1.21.1', 'fabric-loader': '0.17.0' } })), 'overrides/config/a.txt': strToU8('one'), 'client-overrides/config/a.txt': strToU8('two'), ...more })
+  const entry = { path: 'mods/api.jar', downloads: [f.url], fileSize: f.size, hashes: { sha512: f.hashes.sha512 } }
+  const got = await unpack(pack([entry, { ...entry, path: 'mods/server.jar', env: { client: 'unsupported' } }]), { dir })
+  assert.deepEqual(got, { version: '1.21.1', loader: 'Fabric', loaderVersion: '0.17.0' })
+  assert.deepEqual(tree(dir), ['config/a.txt', 'mods/api.jar'])
+  assert.equal(fs.readFileSync(path.join(dir, 'config/a.txt'), 'utf8'), 'two')
+  await assert.rejects(unpack(pack([{ ...entry, path: '../../evil.jar' }]), { dir }), { code: 'odd' })
+  await assert.rejects(unpack(pack([], { 'overrides/../../../evil.txt': strToU8('x') }), { dir }), { code: 'odd' })
+  await assert.rejects(unpack(pack([{ ...entry, downloads: ['https://example.com/a.jar'] }]), { dir }), { code: 'badpack' })
+  await assert.rejects(unpack(Buffer.from('nope'), { dir }), { code: 'badpack' })
+  assert.ok(!fs.existsSync(path.join(dir, '..', 'evil.txt')) && !fs.existsSync(path.join(dir, '..', '..', 'evil.jar')))
+  const zip = Buffer.from(pack([entry]))
+  mojang.add('/mr/project/mypack/version', [{ version_type: 'release', dependencies: [], files: [{ filename: 'p.mrpack', size: zip.length, url: mojang.add('/cdn/p.mrpack', zip).url, hashes: { sha512: crypto.createHash('sha512').update(zip).digest('hex') } }] }])
+  assert.equal((await getPack('mypack', {})).length, zip.length)
 })
 
 test('only mojang by default', () => {
