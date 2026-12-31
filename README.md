@@ -10,6 +10,8 @@ login is microsoft only, and the account has to own java edition or it won't dow
 
 it can copy your instances over from the minecraft launcher, prism, curseforge and the modrinth app. it only reads the old ones, so if this breaks you still have them. game files you already have get reused, only the missing ones get downloaded.
 
+no ads ever. no one will be talking to you about toothpaste while you try to play minecraft, like a certain company that has forge in its name. (not forge or neoforge, they're fine.)
+
 ## dev
 
 ```
