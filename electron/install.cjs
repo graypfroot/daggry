@@ -46,6 +46,7 @@ async function loaderProfile(loader, version, wanted, store, signal) {
   let pick = wanted
   if (!pick) {
     const all = await getJson(base, signal).catch((e) => { throw e.code === 'missing' ? fail('noloader') : e })
+    all.sort((a, b) => b.loader.version.localeCompare(a.loader.version, 'en', { numeric: true }))
     pick = (all.find((l) => l.loader.stable ?? !l.loader.version.includes('-')) ?? all[0])?.loader.version
     if (!pick) throw fail('noloader')
   }

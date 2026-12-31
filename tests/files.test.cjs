@@ -126,6 +126,11 @@ run('neoforge gets patched once', async (_pc, mojang, store) => {
   assert.equal(ran.length, 2)
 })
 
+run('newest quilt that isn\'t a beta', async (_pc, _mojang, store) => {
+  const p = await install('1.21.1', { store, loader: 'Quilt' })
+  assert.equal(p.profile.loaderVersion, '0.30.2')
+})
+
 run('bad patches are refused', async (_pc, mojang, store) => {
   const wrong = async (_java, args) => fs.writeFileSync(args[args.indexOf('--patch-out') + 1], 'wrong')
   await assert.rejects(install('1.21.1', { store, loader: 'NeoForge', run: wrong }), { code: 'patch' })

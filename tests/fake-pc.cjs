@@ -77,6 +77,8 @@ exports.fakeMojang = async (from, { java = 'java' } = {}) => {
   add('/all.json', Object.fromEntries(['windows-x64', 'windows-arm64', 'linux', 'mac-os', 'mac-os-arm64'].map((k) => [k, { 'java-runtime-delta': list }])))
   add('/fabric/1.21.1', [{ loader: { version: '0.18.0-beta', stable: false } }, { loader: { version: '0.17.0', stable: true } }])
   add('/fabric/1.21.1/0.17.0/profile/json', { mainClass: 'net.fabricmc.Knot', arguments: { game: [], jvm: ['-DFabricMcEmu= net.minecraft.client.main.Main '] }, libraries: [{ name: 'net.fabricmc:fabric-loader:0.17.0', url: base + '/maven/' }] })
+  add('/quilt/1.21.1', ['0.20.0-beta.9', '0.24.0', '0.9.1', '0.31.0-beta.2', '0.30.2', '0.29.1'].map((version) => ({ loader: { version } })))
+  add('/quilt/1.21.1/0.30.2/profile/json', { mainClass: 'org.quiltmc.Knot', libraries: [] })
   const jar = add('/maven/net/fabricmc/fabric-loader/0.17.0/fabric-loader-0.17.0.jar', 'fabric')
   add('/maven/net/fabricmc/fabric-loader/0.17.0/fabric-loader-0.17.0.jar.sha1', jar.sha1)
   const mod = (id, needs = []) => {
@@ -110,7 +112,7 @@ exports.fakeMojang = async (from, { java = 'java' } = {}) => {
   add('/promos.json', { promos: { '1.21.1-latest': '1.2.3' } })
   const dep = upload('/maven/x/dep/1/dep-1.jar', 'dep')
   upload('/forge/1.21.1-1.2.3-1.21.1/forge-1.21.1-1.2.3-1.21.1-installer.jar', zip({ 'universal.jar': 'forge itself', 'install_profile.json': { install: { path: 'f:forge:1', filePath: 'universal.jar' }, versionInfo: { mainClass: 'old.Launch', minecraftArguments: '--username ${auth_player_name} --tweakClass x', libraries: [{ name: 'f:forge:1' }, { name: 'x:dep:1', url: base + '/maven/', checksums: [dep.sha1, 'other'] }, { name: 'x:server:1', clientreq: false }] } } }))
-  Object.assign(from, { manifest: base + '/m.json', java: base + '/all.json', Fabric: base + '/fabric/', NeoForge: base + '/neo/', Forge: base + '/forge/', promos: base + '/promos.json', libraries: base + '/maven/', modrinth: base + '/mr', packs: new RegExp('^' + base.replace(/\./g, '\\.') + '/cdn/'), assets: base + '/a/', allowed: new RegExp('^' + base.replace(/\./g, '\\.') + '/') })
+  Object.assign(from, { manifest: base + '/m.json', java: base + '/all.json', Fabric: base + '/fabric/', Quilt: base + '/quilt/', NeoForge: base + '/neo/', Forge: base + '/forge/', promos: base + '/promos.json', libraries: base + '/maven/', modrinth: base + '/mr', packs: new RegExp('^' + base.replace(/\./g, '\\.') + '/cdn/'), assets: base + '/a/', allowed: new RegExp('^' + base.replace(/\./g, '\\.') + '/') })
   f.keep = (root) => { for (const a of f.assets.slice(0, 30)) put(root, `assets/objects/${sha1(a).slice(0, 2)}/${sha1(a)}`, a); put(root, 'versions/1.21.1/1.21.1.jar', 'client '.repeat(5000)) }
   f.close = () => { server.close(); server.closeAllConnections(); Object.assign(from, before) }
   return f
