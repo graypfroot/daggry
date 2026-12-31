@@ -227,6 +227,7 @@ handle('play', (id, spec) => {
     const dir = gameDir(id)
     const mine = await launch(p, { store: how.store, dir, natives: path.join(inData('natives'), spec.version), account, memory, brand: app.getVersion() })
     game = mine
+    game.id = id
     mine.once('exit', (code) => {
       game = null
       describe(dir).then((d) => win?.webContents.send('closed', { id, bad: !!code && !mine.asked, ...d }))
@@ -240,8 +241,34 @@ handle('quit', () => {
   game.kill()
 })
 handle('stop', (id) => jobs.get(id)?.abort())
+const okMod = (file) => {
+  if (typeof file !== 'string' || path.basename(file) !== file || !/\.jar(\.disabled)?$/i.test(file)) throw new Error('bad mod')
+}
+async function bin(file) {
+  if (!fs.existsSync(file)) return {}
+  try {
+    await shell.trashItem(file)
+    return {}
+  } catch (e) {
+    console.error(e)
+    return { error: 'inuse' }
+  }
+}
+handle('delete', async (id) => {
+  const dir = gameDir(id)
+  if (game?.id === id) return { error: 'running' }
+  jobs.get(id)?.abort()
+  await line
+  if (game?.id === id) return { error: 'running' }
+  fs.rmSync(dir + '.pack', { force: true })
+  return bin(dir)
+})
+handle('unmod', (id, file) => {
+  okMod(file)
+  return bin(path.join(gameDir(id), 'mods', file))
+})
 handle('mod', (id, file, on) => {
-  if (path.basename(file) !== file || !/\.jar(\.disabled)?$/i.test(file)) throw new Error('bad mod')
+  okMod(file)
   const next = file.replace(/\.disabled$/i, '') + (on ? '' : '.disabled')
   const mods = path.join(gameDir(id), 'mods')
   if (next !== file) {

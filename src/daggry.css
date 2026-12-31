@@ -110,6 +110,13 @@ nav .halt { position: absolute; z-index: 1; top: 0; left: 238px; width: 42px; pa
 .add:active:not(:disabled) { transform: scale(.95); }
 .add:disabled { background: none; color: #ffffffb0; }
 
+.choose { display: flex; justify-content: flex-end; gap: 10px; margin-top: 22px; }
+.add.bad { background: #b3283a; }
+.add.bad:hover:not(:disabled) { background: #99202f; }
+.rows .icon { flex: none; width: 34px; height: 34px; opacity: .75; }
+.rows .icon:hover, .rows .icon:focus-visible { opacity: 1; }
+.inside h2 { overflow-wrap: anywhere; }
+
 .fields { display: grid; gap: 8px; }
 .fields label, .line { display: flex; align-items: center; justify-content: space-between; gap: 24px; min-height: 48px; }
 .fields input:not([type=range]), .fields select, input[type=search] { height: 38px; padding: 0 12px; border: 0; border-radius: 10px; background: #ffffff1f; box-shadow: inset 0 0 0 1px #ffffff2b; }

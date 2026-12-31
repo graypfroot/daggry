@@ -24,6 +24,8 @@ contextBridge.exposeInMainWorld('daggry', {
   onClosed: on('closed'),
   stop: (id) => ipcRenderer.invoke('stop', id),
   mod: (id, file, on) => ipcRenderer.invoke('mod', id, file, on),
+  remove: (id) => ipcRenderer.invoke('delete', id),
+  removeMod: (id, file) => ipcRenderer.invoke('unmod', id, file),
   onProgress: on('progress'),
   onStep: on('step'),
   onAccent: on('accent'),

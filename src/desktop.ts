@@ -28,6 +28,8 @@ declare global {
       onClosed(fn: (c: Brought & { id: string; bad: boolean }) => void): () => void
       stop(id: string): Promise<void>
       mod(id: string, file: string, on: boolean): Promise<string>
+      remove(id: string): Promise<{ error?: string }>
+      removeMod(id: string, file: string): Promise<{ error?: string }>
       onProgress(fn: (p: Progress) => void): () => void
       onStep(fn: (step: string) => void): () => void
       onAccent(fn: (color: string) => void): () => void

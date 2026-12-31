@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
-import { loadArt, loaderOf, nameMods, newest, releases, search, samples, type Hit, type Instance } from './data'
+import { loadArt, loaderOf, nameMods, newest, releases, search, samples, type Hit, type Instance, type Mod } from './data'
 import { desktop, errors, paint, problems, steps, type Brought, type Found, type Progress, type Result, type Spec } from './desktop'
 import { accepts, importFile } from './import'
 import { flushSync } from 'react-dom'
@@ -150,7 +150,7 @@ function Find({ kind, into, close, add, load, note, take }: { take: (f: Found) =
   )
 }
 
-function Panel({ item, now, change, find }: { item: Item; now: Instance; change: (c: Partial<Instance>) => void; find: () => void }) {
+function Panel({ item, now, change, find, drop, dropMod }: { drop: () => void; dropMod: (m: Mod) => void; item: Item; now: Instance; change: (c: Partial<Instance>) => void; find: () => void }) {
   if (item === 'Mods') return (
     <>
       <header><h2>Mods</h2>{now.loader !== 'Vanilla' && <button className="add" onClick={find}>Add mods</button>}</header>
@@ -161,6 +161,12 @@ function Panel({ item, now, change, find }: { item: Item; now: Instance; change:
             const file = m.file && desktop ? await desktop.mod(now.id, m.file, !m.on).catch(() => null) : m.file
             if (file !== null) change({ mods: now.mods.map((o) => (o.id === m.id ? { ...o, on: !o.on, file } : o)) })
           }} />
+          <button className="icon" aria-label={`Delete ${m.name}`} onClick={(e) => {
+            const li = e.currentTarget.closest('li')!
+            const next = (li.nextElementSibling ?? li.previousElementSibling)?.querySelector<HTMLElement>('.icon')
+            next?.focus()
+            dropMod(m)
+          }}><Glyph d="M4 6h12M8 6V4h4v2M6 6l.7 10h6.6L14 6" /></button>
         </li>))}</ul> : <p className="none">No mods</p>}
     </>
   )
@@ -183,6 +189,7 @@ function Panel({ item, now, change, find }: { item: Item; now: Instance; change:
         <label>Name<input value={now.name} maxLength={60} onChange={(e) => change({ name: e.target.value })} /></label>
         <label>Memory<span className="range"><input type="range" min={2} max={16} value={now.memory} aria-valuetext={`${now.memory} GB`} onChange={(e) => change({ memory: +e.target.value })} /><output>{now.memory} GB</output></span></label>
         {!desktop && <label>Java<select defaultValue="Automatic"><option>Automatic</option><option>25</option><option>21</option><option>17</option><option>8</option></select></label>}
+        <div className="line"><button className="add" onClick={drop}>Delete instance</button></div>
       </div>
     </>
   )
@@ -207,6 +214,7 @@ export function App() {
   const [shown, setShown] = useState<Item>('Mods')
   const [finder, setFinder] = useState<Finder>(null)
   const [options, setOptions] = useState(false)
+  const [dropping, setDropping] = useState(false)
   const [owner, setOwner] = useState(() => (fake && import.meta.env.DEV ? saved('owner', '') : ''))
   const [first, setFirst] = useState<Result | undefined>(fake ? null : undefined)
   const [loaded, setLoaded] = useState(fake)
@@ -333,6 +341,23 @@ export function App() {
     else finish(i.id, r.error)
   }
 
+  const drop = async (i: Instance) => {
+    setDropping(false)
+    const r = desktop ? await desktop.remove(i.id) : {}
+    if (r.error) return patch(i.id, { problem: problems[r.error] ?? problems.odd })
+    setPanel(null)
+    setRow(0)
+    setList((l) => l.filter((o) => o.id !== i.id))
+    setAt((n) => Math.max(0, Math.min(n, list.length - 2)))
+    requestAnimationFrame(() => menu.current?.querySelector<HTMLElement>('button:enabled')?.focus())
+  }
+
+  const dropMod = async (m: Mod) => {
+    const r = desktop && m.file ? await desktop.removeMod(now.id, m.file) : {}
+    if (r.error) return setNote(problems[r.error] ?? problems.odd)
+    setList((l) => l.map((i) => (i.id === now.id ? { ...i, mods: i.mods.filter((o) => o !== m && o.id !== m.id) } : i)))
+  }
+
   const halt = () => {
     if (!desktop) return setRun(null)
     if (run?.step === 'Running') desktop.quit()
@@ -370,7 +395,7 @@ export function App() {
 
   const keys = useRef((_: KeyboardEvent) => {})
   keys.current = (e) => {
-    if (locked || booting || finder || options || e.altKey || e.ctrlKey || e.metaKey) return
+    if (locked || booting || dropping || finder || options || e.altKey || e.ctrlKey || e.metaKey) return
     if (e.key === 'Escape') { if (run) halt(); else setPanel(null); return }
     const el = e.target as HTMLElement
     if (run || el.closest('.panel') || el.matches('input, select')) return
@@ -489,7 +514,7 @@ export function App() {
         </section>
 
         <section className="panel" inert={!panel || busy} aria-label={shown}>
-          <div key={shown + now.id} className="page">{shown === 'Mods' && !finder && note && <p className="note" role="status">{note}</p>}<Panel item={shown} now={now} change={change} find={() => { setNote(''); setFinder({ kind: 'mod' }) }} /></div>
+          <div key={shown + now.id} className="page">{shown === 'Mods' && !finder && note && <p className="note" role="status">{note}</p>}<Panel item={shown} now={now} change={change} drop={() => setDropping(true)} dropMod={dropMod} find={() => { setNote(''); setFinder({ kind: 'mod' }) }} /></div>
         </section>
 
         <section className="launch" inert={!busy} aria-label="Launch">
@@ -501,6 +526,12 @@ export function App() {
       </div>
 
       {finder && <Find kind={finder.kind} into={finder.kind === 'mod' ? now : undefined} close={() => { setFinder(null); setNote('') }} add={add} load={load} note={note} take={take} />}
+      {dropping && (
+        <Window title={`Delete ${now.name}?`} close={() => setDropping(false)}>
+          <p>Goes to the {navigator.platform.startsWith('Win') ? 'Recycle Bin' : 'trash'}, worlds too.</p>
+          <div className="choose"><button className="add" onClick={() => setDropping(false)}>Cancel</button><button className="add bad" onClick={() => drop(now)}>Delete</button></div>
+        </Window>
+      )}
       {options && (
         <Window title="Options" close={() => setOptions(false)}>
           <div className="fields">
