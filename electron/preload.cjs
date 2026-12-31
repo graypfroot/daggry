@@ -14,6 +14,13 @@ contextBridge.exposeInMainWorld('daggry', {
   load: () => ipcRenderer.invoke('load'),
   save: (list) => ipcRenderer.invoke('save', list),
   accent: () => ipcRenderer.invoke('accent'),
+  find: () => ipcRenderer.invoke('find'),
+  findIn: () => ipcRenderer.invoke('findin'),
+  bring: (id, key) => ipcRenderer.invoke('bring', id, key),
+  install: (id, version) => ipcRenderer.invoke('install', id, version),
+  stop: (id) => ipcRenderer.invoke('stop', id),
+  mod: (id, file, on) => ipcRenderer.invoke('mod', id, file, on),
+  onProgress: on('progress'),
   onStep: on('step'),
   onAccent: on('accent'),
 })

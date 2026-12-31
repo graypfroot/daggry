@@ -2,9 +2,11 @@
 
 yet another minecraft launcher. the others work fine, i just got sick of looking at them. (norwegian for daybreak, since every other sunrise name was taken)
 
-not usable yet. the ui is mostly there, modrinth search works, importing modpacks and modlists works. login is written but minecraft has to approve the app before it'll let anyone in. installing and launching don't exist yet.
+not usable yet. the ui is mostly there, modrinth search works, importing modpacks and modlists works. login is written but minecraft has to approve the app before it'll let anyone in. launching doesn't exist yet.
 
 login is microsoft only, and the account has to own java edition or it won't download the game. no cracked accounts, no offline accounts, don't open an issue about it.
+
+it can copy your instances over from the minecraft launcher, prism, curseforge and the modrinth app. it only reads the old ones, so if this breaks you still have them. game files you already have get reused, only the missing ones get downloaded.
 
 ## dev
 

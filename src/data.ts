@@ -1,5 +1,5 @@
 export type Loader = 'Vanilla' | 'Fabric' | 'NeoForge' | 'Forge' | 'Quilt'
-export type Mod = { id: string; name: string; icon?: string; on: boolean }
+export type Mod = { id: string; name: string; icon?: string; on: boolean; file?: string }
 export type World = { name: string; mode: string }
 export type Instance = {
   id: string
@@ -14,6 +14,9 @@ export type Instance = {
   worlds: World[]
   memory: number
   progress?: number
+  loaderVersion?: string
+  ready?: boolean
+  problem?: string
 }
 export type Hit = { project_id: string; title: string; author: string; icon_url: string; color: number | null; versions: string[]; categories: string[]; display_categories: string[] }
 
@@ -60,6 +63,23 @@ export async function lookup(ids: string[]) {
   const parts = Array.from({ length: Math.ceil(ids.length / 100) }, (_, n) => ids.slice(n * 100, n * 100 + 100))
   const got = await Promise.all(parts.map((p) => get<Project[]>(`/projects?ids=${encodeURIComponent(JSON.stringify(p))}`)))
   return got.flat()
+}
+
+export async function nameMods(files: { file: string; sha1: string }[]): Promise<Mod[]> {
+  const plain = files.map((f) => ({ id: f.sha1 + f.file, file: f.file, name: f.file.replace(/\.jar(\.disabled)?$/i, ''), on: !/\.disabled$/i.test(f.file) }))
+  if (!files.length) return plain
+  try {
+    const r = await fetch(`${api}/version_files`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ hashes: files.map((f) => f.sha1), algorithm: 'sha1' }) })
+    if (!r.ok) return plain
+    const versions: Record<string, { project_id: string }> = await r.json()
+    const by = new Map((await lookup([...new Set(Object.values(versions).map((v) => v.project_id))])).map((p) => [p.id, p]))
+    return plain.map((m, n) => {
+      const p = by.get(versions[files[n].sha1]?.project_id)
+      return p ? { ...m, id: p.id, name: p.title, icon: p.icon_url } : m
+    })
+  } catch {
+    return plain
+  }
 }
 
 export async function loadArt(list: Instance[]): Promise<Instance[]> {

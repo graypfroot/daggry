@@ -1,6 +1,11 @@
-import type { Instance } from './data'
+import type { Instance, Loader } from './data'
 
 export type Result = { name: string } | { error: string; saved?: boolean } | null
+
+export type Found = { key: string; from: string; name: string; version: string; loader: Loader; loaderVersion?: string }
+export type Progress = { id: string; what: string; n: number }
+type Failed = { error: string }
+export type Brought = { mods: { file: string; sha1: string }[]; worlds: string[]; shots: string[] }
 
 declare global {
   interface Window {
@@ -12,6 +17,13 @@ declare global {
       load(): Promise<Instance[]>
       save(list: Instance[]): Promise<void>
       accent(): Promise<string>
+      find(): Promise<Found[]>
+      findIn(): Promise<Found[] | null>
+      bring(id: string, key: string): Promise<Brought | Failed>
+      install(id: string, version: string): Promise<{ total: number; reused: number; downloaded: number } | Failed>
+      stop(id: string): Promise<void>
+      mod(id: string, file: string, on: boolean): Promise<string>
+      onProgress(fn: (p: Progress) => void): () => void
       onStep(fn: (step: string) => void): () => void
       onAccent(fn: (color: string) => void): () => void
     }
@@ -41,6 +53,15 @@ export const errors: Record<string, string> = {
   slow: 'Sign-in timed out',
   cancelled: '',
   odd: "Sign-in didn't work",
+}
+
+export const problems: Record<string, string> = {
+  offline: "Couldn't download the game",
+  damaged: 'A download came through damaged',
+  space: 'Not enough disk space',
+  inuse: 'Some files are in use, close the game first',
+  noversion: "Mojang doesn't have this version",
+  odd: "That didn't work",
 }
 
 const light = (c: number[]) => {

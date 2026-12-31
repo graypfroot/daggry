@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
-import { loadArt, loaderOf, newest, releases, search, samples, type Hit, type Instance } from './data'
-import { desktop, errors, paint, steps, type Result } from './desktop'
+import { loadArt, loaderOf, nameMods, newest, releases, search, samples, type Hit, type Instance } from './data'
+import { desktop, errors, paint, problems, steps, type Found, type Progress, type Result } from './desktop'
 import { accepts, importFile } from './import'
 import { flushSync } from 'react-dom'
 import { startRail } from './rail'
@@ -87,16 +87,35 @@ async function pretend(step: (s: string) => void): Promise<Result> {
   return new URLSearchParams(location.search).get('owns') === 'no' ? { error: 'notowned' } : { name: 'Player' }
 }
 
-function Find({ kind, into, close, add, load, note }: { kind: 'modpack' | 'mod'; into?: Instance; close: () => void; add: (i: Partial<Instance>, hit?: Hit) => void; load: (f: File) => void; note: string }) {
+function ThisPC({ take }: { take: (f: Found) => void }) {
+  const [list, setList] = useState<Found[] | null>(null)
+  useEffect(() => { desktop?.find().then(setList, () => setList([])) }, [])
+  return (
+    <>
+      {list?.length === 0 && <p className="none">Nothing found</p>}
+      <ul className="hits">{list?.map((f, n) => (
+        <li key={f.key} style={{ '--n': Math.min(n, 12) } as CSSProperties}>
+          <span className="art"><Art name={f.name} /></span>
+          <span className="what"><b>{f.name}</b><small>{f.from}, {f.loader === 'Vanilla' ? f.version : `${f.loader} ${f.version}`}</small></span>
+          <button className="add" aria-label={`Copy ${f.name}`} onClick={() => take(f)}>Copy</button>
+        </li>))}</ul>
+      <button className="add folder" onClick={() => desktop?.findIn().then((l) => l && setList(l))}>Choose folder</button>
+    </>
+  )
+}
+
+function Find({ kind, into, close, add, load, note, take }: { take: (f: Found) => void; kind: 'modpack' | 'mod'; into?: Instance; close: () => void; add: (i: Partial<Instance>, hit?: Hit) => void; load: (f: File) => void; note: string }) {
   const picker = useRef<HTMLInputElement>(null)
-  const [tab, setTab] = useState<'Modpacks' | 'Vanilla'>('Modpacks')
+  const [tab, setTab] = useState<'Modpacks' | 'Vanilla' | 'This PC'>('Modpacks')
   const [query, setQuery] = useState('')
   const [hits, setHits] = useState<Hit[] | null>(null)
   const [versions, setVersions] = useState<string[]>([])
   const [failed, setFailed] = useState(false)
   const vanilla = kind === 'modpack' && tab === 'Vanilla'
+  const pc = kind === 'modpack' && tab === 'This PC'
 
   useEffect(() => {
+    if (pc) return
     const stop = new AbortController()
     setFailed(false)
     const timer = setTimeout(() => {
@@ -104,20 +123,20 @@ function Find({ kind, into, close, add, load, note }: { kind: 'modpack' | 'mod';
       work.catch(() => stop.signal.aborted || setFailed(true))
     }, query ? 220 : 0)
     return () => { clearTimeout(timer); stop.abort() }
-  }, [kind, query, vanilla, into?.id])
+  }, [kind, query, vanilla, pc, into?.id])
 
   const had = new Set(into?.mods.map((m) => m.id))
   return (
     <Window title={kind === 'mod' ? 'Add mods' : 'New instance'} close={close} wide>
       <div className="tools">
-        {kind === 'modpack' && <div className="tabs">{(['Modpacks', 'Vanilla'] as const).map((t) => <button key={t} aria-pressed={tab === t} onClick={() => setTab(t)}>{t}</button>)}</div>}
-        {!vanilla && <input type="search" aria-label="Search" placeholder="Search" value={query} onChange={(e) => setQuery(e.target.value)} />}
+        {kind === 'modpack' && <div className="tabs">{(desktop ? ['Modpacks', 'Vanilla', 'This PC'] as const : ['Modpacks', 'Vanilla'] as const).map((t) => <button key={t} aria-pressed={tab === t} onClick={() => setTab(t)}>{t}</button>)}</div>}
+        {!vanilla && !pc && <input type="search" aria-label="Search" placeholder="Search" value={query} onChange={(e) => setQuery(e.target.value)} />}
         <button className="add import" onClick={() => picker.current?.click()}>Import</button>
         <input ref={picker} type="file" hidden accept={accepts} aria-label="Import" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) load(f) }} />
       </div>
       <p className="note" role="status">{note}</p>
       <div className="scroll">
-        {failed ? <p className="none" role="alert">Couldn't reach Modrinth</p>
+        {pc ? <ThisPC take={take} /> : failed ? <p className="none" role="alert">Couldn't reach Modrinth</p>
           : vanilla ? <div className="versions">{versions.map((v) => <button key={v} onClick={() => add({ name: v, version: v, loader: 'Vanilla' })}>{v}</button>)}</div>
           : hits?.length === 0 ? <p className="none">No results</p>
           : <ul className="hits">{hits?.map((h, n) => (
@@ -138,7 +157,10 @@ function Panel({ item, now, change, find }: { item: Item; now: Instance; change:
       {now.mods.length ? <ul className="rows">{now.mods.map((m) => (
         <li key={m.id} className={m.on ? '' : 'off'}>
           <span className="art"><Art name={m.name} src={m.icon} /></span><b>{m.name}</b>
-          <Switch label={m.name} on={m.on} toggle={() => change({ mods: now.mods.map((o) => (o.id === m.id ? { ...o, on: !o.on } : o)) })} />
+          <Switch label={m.name} on={m.on} toggle={async () => {
+            const file = m.file && desktop ? await desktop.mod(now.id, m.file, !m.on).catch(() => null) : m.file
+            if (file !== null) change({ mods: now.mods.map((o) => (o.id === m.id ? { ...o, on: !o.on, file } : o)) })
+          }} />
         </li>))}</ul> : <p className="none">No mods</p>}
     </>
   )
@@ -195,9 +217,13 @@ export function App() {
   const [booting, setBooting] = useState(motion)
 
   const locked = !owner
+  const [work, setWork] = useState<Record<string, Progress>>({})
+  const working = useRef(work)
+  working.current = work
   const extra = at >= list.length
   const now = list[Math.min(at, list.length - 1)] ?? nobody
   const busy = !!run
+  const job = work[now.id] ?? (now.progress === undefined ? undefined : { id: now.id, what: 'Installing', n: now.progress })
 
   useEffect(() => {
     sky.current = startSky(canvas.current!)
@@ -211,12 +237,13 @@ export function App() {
     desktop.accent().then(paint)
     desktop.load().then((l) => { setList(l); setLoaded(true) })
     desktop.restore().then((r) => { if (r && 'name' in r) setOwner(r.name); setFirst(r) }, () => setFirst(null))
-    return desktop.onAccent(paint)
+    const off = [desktop.onAccent(paint), desktop.onProgress((p) => setWork((w) => (w[p.id] ? { ...w, [p.id]: p } : w)))]
+    return () => off.forEach((f) => f())
   }, [])
 
   useEffect(() => {
     if (!desktop || !loaded) return
-    const timer = setTimeout(() => desktop!.save(list).catch(() => setNote("Couldn't save")), 300)
+    const timer = setTimeout(() => desktop!.save(list.filter((i) => working.current[i.id]?.what !== 'Copying')).catch(() => setNote("Couldn't save")), 300)
     return () => clearTimeout(timer)
   }, [list, loaded])
 
@@ -262,6 +289,37 @@ export function App() {
 
   const change = useCallback((c: Partial<Instance>) => setList((l) => l.map((i) => (i.id === now.id ? { ...i, ...c } : i))), [now.id])
 
+  const patch = (id: string, c: Partial<Instance>) => setList((l) => l.map((i) => (i.id === id ? { ...i, ...c } : i)))
+  const start = (id: string, what: string) => { patch(id, { problem: undefined }); setWork((w) => ({ ...w, [id]: { id, what, n: 0 } })) }
+  const finish = (id: string, error?: string) => {
+    setWork(({ [id]: _, ...rest }) => rest)
+    if (error && error !== 'stopped' && error !== 'locked') patch(id, { problem: problems[error] ?? problems.odd })
+  }
+
+  const install = async (i: Instance) => {
+    start(i.id, 'Installing')
+    const r = await desktop!.install(i.id, i.version)
+    if ('error' in r) return finish(i.id, r.error)
+    patch(i.id, { ready: true })
+    finish(i.id)
+  }
+
+  const take = async (f: Found) => {
+    const fresh: Instance = { id: crypto.randomUUID(), name: f.name, version: f.version, loader: f.loader, loaderVersion: f.loaderVersion, mods: [], worlds: [], shots: [], memory: 4 }
+    show(fresh)
+    start(fresh.id, 'Copying')
+    const r = await desktop!.bring(fresh.id, f.key)
+    if ('error' in r) {
+      finish(fresh.id)
+      setList((l) => l.filter((i) => i.id !== fresh.id))
+      setNote(r.error === 'stopped' ? '' : `${f.name}: ${problems[r.error] ?? problems.odd}`)
+      if (r.error !== 'stopped') setFinder({ kind: 'modpack' })
+      return
+    }
+    patch(fresh.id, { worlds: r.worlds.map((name) => ({ name, mode: '' })), shots: r.shots.map((s) => `shot://${fresh.id}/${encodeURIComponent(s)}`), mods: await nameMods(r.mods) })
+    await install(fresh)
+  }
+
   const goTo = (i: number) => setAt(Math.max(0, Math.min(list.length, i)))
   const clickRow = (n: number) => {
     if (locked) return
@@ -269,7 +327,8 @@ export function App() {
     if (extra) return setFinder({ kind: 'modpack' })
     const item = items[n]
     if (item === 'Play') {
-      if (fake && now.progress === undefined) { setPanel(null); setRun({ step: 'Checking files', n: 0 }) }
+      if (!fake) { if (!now.ready && !job) install(now) }
+      else if (now.progress === undefined) { setPanel(null); setRun({ step: 'Checking files', n: 0 }) }
     } else if (panel === item) setPanel(null)
     else { setShown(item); setPanel(item) }
   }
@@ -337,6 +396,11 @@ export function App() {
       return
     }
     const fresh: Instance = { id: crypto.randomUUID(), name: '', version: '', loader: 'Vanilla', mods: [], worlds: [], shots: [], memory: 4, ...i, progress: fake ? 0 : undefined }
+    show(fresh)
+    if (desktop) install(fresh)
+  }
+
+  const show = (fresh: Instance) => {
     setList((l) => [...l, fresh])
     setFinder(null)
     setNote('')
@@ -348,9 +412,9 @@ export function App() {
   const tiles = useMemo(() => list.map((i, n) => (
     <button key={i.id} data-tile className="tile" tabIndex={-1} aria-label={i.name} aria-current={n === at} disabled={busy} onClick={() => setAt(n)} onDoubleClick={() => clickRow(0)}>
       <Art name={i.name} src={i.icon} />
-      {i.progress !== undefined && <span className="ring" style={{ '--p': i.progress } as CSSProperties} />}
+      {(work[i.id] || i.progress !== undefined) && <span className="ring" style={{ '--p': work[i.id]?.n ?? i.progress } as CSSProperties} />}
     </button>
-  )), [list, at, busy])
+  )), [list, at, busy, work])
 
   return (
     <main data-desktop={fake ? undefined : navigator.platform.startsWith('Mac') ? 'mac' : 'win'} className={[booting && 'booting', locked && 'locked', run && 'running', panel && 'paneled'].filter(Boolean).join(' ')}>
@@ -371,13 +435,15 @@ export function App() {
           <div key={extra ? 'new' : now.id} className="title" aria-live="polite">
             <h2>{extra ? 'New instance' : now.name}</h2>
             {!extra && <p>{now.loader === 'Vanilla' ? now.version : `${now.loader} ${now.version}`}</p>}
+            {!extra && now.problem && <p role="alert">{now.problem}</p>}
           </div>
           <nav ref={menu} aria-label="Instance" style={{ '--row': extra ? 0 : row } as CSSProperties}>
-            <i className="glide" aria-hidden="true" />
+            <i className="glide" aria-hidden="true">{!extra && job && <b style={{ transform: `scaleX(${job.n})` }} />}</i>
+            {!extra && work[now.id] && <button className="icon halt" aria-label="Stop" onClick={() => desktop?.stop(now.id)}><Glyph d="M5 5l10 10M15 5L5 15" /></button>}
             {extra ? <button className="on" onClick={() => setFinder({ kind: 'modpack' })}>Create</button>
               : items.map((name, n) => (
-                <button key={name} data-row={n} className={n === row ? 'on' : ''} aria-expanded={n ? panel === name : undefined} disabled={n === 0 && (!fake || now.progress !== undefined)} onFocus={() => setRow(n)} onClick={() => clickRow(n)}>
-                  {n === 0 && now.progress !== undefined ? `Installing ${Math.round(now.progress * 100)}%` : name}
+                <button key={name} data-row={n} className={n === row ? 'on' : ''} aria-expanded={n ? panel === name : undefined} disabled={n === 0 && (!!job || (!fake && now.ready))} onFocus={() => setRow(n)} onClick={() => clickRow(n)}>
+                  {n === 0 && job ? `${job.what} ${Math.round(job.n * 100)}%` : n === 0 && !fake && !now.ready ? 'Install' : name}
                 </button>))}
           </nav>
         </section>
@@ -394,7 +460,7 @@ export function App() {
         </section>
       </div>
 
-      {finder && <Find kind={finder.kind} into={finder.kind === 'mod' ? now : undefined} close={() => { setFinder(null); setNote('') }} add={add} load={load} note={note} />}
+      {finder && <Find kind={finder.kind} into={finder.kind === 'mod' ? now : undefined} close={() => { setFinder(null); setNote('') }} add={add} load={load} note={note} take={take} />}
       {options && (
         <Window title="Options" close={() => setOptions(false)}>
           <div className="fields">

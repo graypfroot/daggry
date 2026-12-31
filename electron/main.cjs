@@ -1,8 +1,13 @@
-const { app, BrowserWindow, ipcMain, safeStorage, shell, systemPreferences } = require('electron')
+const { app, BrowserWindow, dialog, ipcMain, net, protocol, safeStorage, shell, systemPreferences } = require('electron')
+const crypto = require('node:crypto')
 const fs = require('node:fs')
 const path = require('node:path')
 const { pathToFileURL } = require('node:url')
 const auth = require('./auth.cjs')
+const { copyIn, describe, findAll, lookIn, places } = require('./find.cjs')
+const { install } = require('./install.cjs')
+
+protocol.registerSchemesAsPrivileged([{ scheme: 'shot', privileges: { standard: true, secure: true } }])
 
 const dev = !app.isPackaged && process.argv.includes('--dev')
 const home = dev ? 'http://localhost:5196/' : pathToFileURL(path.join(__dirname, '..', 'dist', 'index.html')).href
@@ -65,6 +70,7 @@ handle('restore', async () => {
 handle('cancel', () => going?.abort())
 handle('signout', () => {
   going?.abort()
+  for (const j of jobs.values()) j.abort()
   account = null
   forget()
 })
@@ -85,6 +91,88 @@ handle('save', (list) => {
   write('instances.json', text)
 })
 
+const found = new Map()
+const jobs = new Map()
+let line = Promise.resolve()
+
+const where = () => ({ home: app.getPath('home'), appData: app.getPath('appData') })
+const gameDir = (id) => {
+  if (!/^[0-9a-f-]{36}$/.test(id)) throw new Error('bad id')
+  return path.join(inData('instances'), id)
+}
+const offer = (list) => list.map((f) => {
+  const key = crypto.randomUUID()
+  found.set(key, f)
+  const { dir, ...rest } = f
+  return { key, ...rest }
+})
+
+function job(id, what, work) {
+  gameDir(id)
+  const stop = new AbortController()
+  jobs.get(id)?.abort()
+  jobs.set(id, stop)
+  let last = 0
+  const progress = (done, total) => {
+    if (done < total && Date.now() - last < 80) return
+    last = Date.now()
+    win?.webContents.send('progress', { id, what, n: total ? done / total : 1 })
+  }
+  const run = line.then(async () => {
+    try {
+      if (!account) return { error: 'locked' }
+      stop.signal.throwIfAborted()
+      return await work(progress, stop.signal)
+    } catch (e) {
+      if (stop.signal.aborted) return { error: 'stopped' }
+      if (!e.code) console.error(e)
+      return { error: { ENOSPC: 'space', EACCES: 'inuse', EPERM: 'inuse', EBUSY: 'inuse' }[e.code] ?? e.code ?? 'odd' }
+    } finally {
+      if (jobs.get(id) === stop) jobs.delete(id)
+    }
+  })
+  line = run
+  return run
+}
+
+handle('find', () => (found.clear(), offer(findAll(where()))))
+handle('findin', async () => {
+  const r = await dialog.showOpenDialog(win, { properties: ['openDirectory'] })
+  return r.canceled ? null : offer(lookIn(r.filePaths[0]))
+})
+handle('bring', (id, key) => {
+  const f = found.get(key)
+  if (!f) return { error: 'odd' }
+  return job(id, 'Copying', async (progress, signal) => {
+    const to = gameDir(id)
+    if (fs.existsSync(to)) throw new Error('already there')
+    await copyIn(f.dir, to, { progress, signal })
+    return describe(to)
+  })
+})
+handle('install', (id, version) => job(id, 'Installing', (progress, signal) => {
+  const p = places(where())
+  return install(String(version), { store: inData('game'), spots: [p.official, p.prism, path.join(p.modrinth, 'meta'), path.join(p.curse, 'Install')], signal, progress: (s) => progress(s.done, s.total) })
+}))
+handle('stop', (id) => jobs.get(id)?.abort())
+handle('mod', (id, file, on) => {
+  if (path.basename(file) !== file || !/\.jar(\.disabled)?$/i.test(file)) throw new Error('bad mod')
+  const next = file.replace(/\.disabled$/i, '') + (on ? '' : '.disabled')
+  const mods = path.join(gameDir(id), 'mods')
+  if (next !== file) {
+    if (fs.existsSync(path.join(mods, next))) throw new Error('two of them')
+    fs.renameSync(path.join(mods, file), path.join(mods, next))
+  }
+  return next
+})
+
+function shotFile(url) {
+  const u = new URL(url)
+  const name = decodeURIComponent(u.pathname.slice(1))
+  if (path.basename(name) !== name || !/\.(png|jpe?g)$/i.test(name)) throw new Error('bad shot')
+  return path.join(gameDir(u.hostname), 'screenshots', name)
+}
+
 const accent = () => {
   try { return systemPreferences.getAccentColor() } catch { return '' }
 }
@@ -103,6 +191,7 @@ function openWindow() {
   win.webContents.on('will-navigate', (e) => e.preventDefault())
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (url.startsWith('https://cdn.modrinth.com/')) shell.openExternal(url)
+    if (url.startsWith('shot://')) try { shell.openPath(shotFile(url)) } catch {}
     return { action: 'deny' }
   })
   win.webContents.session.setPermissionRequestHandler((_w, _p, done) => done(false))
@@ -117,6 +206,9 @@ else {
     win.focus()
   })
   app.whenReady().then(() => {
+    protocol.handle('shot', (req) => {
+      try { return net.fetch(pathToFileURL(shotFile(req.url)).href) } catch { return new Response('', { status: 404 }) }
+    })
     openWindow()
     if (process.platform !== 'linux') systemPreferences.on('accent-color-changed', () => win?.webContents.send('accent', accent()))
     app.on('activate', () => win ?? openWindow())
